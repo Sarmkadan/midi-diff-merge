@@ -26,7 +26,10 @@ public sealed class MidiFile
 
     public IList<MidiTrack> Tracks { get; }
 
-    public int TicksPerQuarter => (Division & 0x8000) != 0 ? 480 : Division;
+    /// <summary>
+    /// Ticks per quarter note, or 0 for SMPTE divisions (see <see cref="SmpteTiming"/>), which have no quarter-note length.
+    /// </summary>
+    public int TicksPerQuarter => (Division & 0x8000) != 0 ? 0 : Division;
 }
 
 /// <summary>

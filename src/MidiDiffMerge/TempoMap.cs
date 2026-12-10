@@ -34,7 +34,28 @@ public sealed class TempoMap
         TimeSignatures = Normalise(signatures ?? [], s => s.Tick, new TimeSignatureChange(0, 4, 4));
     }
 
+    /// <summary>
+    /// Absolute-time mode for SMPTE files: positions are timecodes and tempo/time-signature events are ignored.
+    /// </summary>
+    public TempoMap(SmpteTiming smpte)
+    {
+        ArgumentNullException.ThrowIfNull(smpte);
+
+        Smpte = smpte;
+        TicksPerQuarter = 0;
+        Tempos = [];
+        TimeSignatures = [];
+    }
+
+    /// <summary>
+    /// Ticks per quarter note; 0 in absolute-time mode.
+    /// </summary>
     public int TicksPerQuarter { get; }
+
+    /// <summary>
+    /// Frame timing in absolute-time mode; null when positions are bar:beat.
+    /// </summary>
+    public SmpteTiming? Smpte { get; }
 
     public IReadOnlyList<TempoChange> Tempos { get; }
 
@@ -51,6 +72,11 @@ public sealed class TempoMap
 
     public double ToSeconds(long tick)
     {
+        if (Smpte is not null)
+        {
+            return Smpte.ToSeconds(tick);
+        }
+
         double seconds = 0;
         for (var i = 0; i < Tempos.Count; i++)
         {
@@ -69,6 +95,7 @@ public sealed class TempoMap
 
     public long TicksPerBeat(long tick)
     {
+        ThrowIfAbsolute();
         var sig = TimeSignatures.Last(s => s.Tick <= tick);
         return Math.Max(1, TicksPerQuarter * 4L / sig.Denominator);
     }
@@ -78,6 +105,7 @@ public sealed class TempoMap
     /// </summary>
     public BarBeat ToBarBeat(long tick)
     {
+        ThrowIfAbsolute();
         long bar = 1;
         for (var i = 0; i < TimeSignatures.Count; i++)
         {
@@ -99,16 +127,33 @@ public sealed class TempoMap
         return new BarBeat(bar, 1, 0);
     }
 
-    public string FormatPosition(long tick) => ToBarBeat(tick).ToString();
+    /// <summary>
+    /// Formats a tick as bar:beat, or as "hh:mm:ss:ff" timecode in absolute-time mode.
+    /// </summary>
+    public string FormatPosition(long tick) => Smpte is null ? ToBarBeat(tick).ToString() : Smpte.FormatTimecode(tick);
 
     /// <summary>
     /// Formats a tick length as beats, for example "1 beat", "0.5 beats" or "3 beats".
+    /// In absolute-time mode it is formatted as seconds, for example "0.04 s".
     /// </summary>
     public string FormatLength(long tick, long duration)
     {
+        if (Smpte is not null)
+        {
+            return ToSeconds(duration).ToString("0.###", CultureInfo.InvariantCulture) + " s";
+        }
+
         var beats = (double)duration / TicksPerBeat(tick);
         var text = beats.ToString("0.###", CultureInfo.InvariantCulture);
         return beats == 1 ? "1 beat" : text + " beats";
+    }
+
+    private void ThrowIfAbsolute()
+    {
+        if (Smpte is not null)
+        {
+            throw new InvalidOperationException("Bar:beat positions need quarter-note timing; this map uses SMPTE timing.");
+        }
     }
 
     private static List<T> Normalise<T>(IEnumerable<T> items, Func<T, long> tick, T fallback)

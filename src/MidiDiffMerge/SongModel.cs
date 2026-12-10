@@ -65,14 +65,25 @@ public sealed class SongModel
         list.Sort(MidiItem.Order);
         Conductor = list;
         Tracks = tracks.ToList();
-        TempoMap = TempoMap.FromItems(TicksPerQuarter, Conductor);
+        Smpte = SmpteTiming.FromDivision(division);
+        TempoMap = Smpte is null
+            ? TempoMap.FromItems(division, Conductor)
+            : new TempoMap(Smpte);
     }
 
     public int Format { get; }
 
     public int Division { get; }
 
-    public int TicksPerQuarter => (Division & 0x8000) != 0 ? 480 : Division;
+    /// <summary>
+    /// Ticks per quarter note, or 0 for SMPTE divisions (see <see cref="Smpte"/>).
+    /// </summary>
+    public int TicksPerQuarter => Smpte is null ? Division : 0;
+
+    /// <summary>
+    /// Frame timing when the division is SMPTE-based; null for ticks-per-quarter-note files.
+    /// </summary>
+    public SmpteTiming? Smpte { get; }
 
     /// <summary>
     /// Tempo and time signature items.

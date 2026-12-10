@@ -122,9 +122,18 @@ public sealed class CliTests : IDisposable
     [InlineData("1/4", 96, 96)]
     [InlineData("30", 480, 30)]
     [InlineData(null, 480, 0)]
+    [InlineData("40", 0, 40)]
     public void ParseGrid_AcceptsTicksAndNoteValues(string? text, int ppq, long expected)
     {
         Assert.Equal(expected, ParsedArgs.ParseGrid(text, ppq));
+    }
+
+    [Fact]
+    public void ParseGrid_NoteValueOnSmpteFile_ReportsClearError()
+    {
+        var ex = Assert.Throws<ArgumentException>(() => ParsedArgs.ParseGrid("1/16", 0));
+
+        Assert.Contains("SMPTE", ex.Message, StringComparison.Ordinal);
     }
 
     private sealed class FakeGit : IGitRunner

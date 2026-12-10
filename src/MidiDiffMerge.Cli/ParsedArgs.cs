@@ -77,6 +77,7 @@ public sealed class ParsedArgs
 
     /// <summary>
     /// Parses a grid given as ticks ("120") or as a note value ("1/16", relative to a whole note).
+    /// Note values need <paramref name="ticksPerQuarter"/> above zero, so they throw for SMPTE files (pass 0).
     /// </summary>
     public static long ParseGrid(string? text, int ticksPerQuarter)
     {
@@ -90,6 +91,11 @@ public sealed class ParsedArgs
             long.TryParse(text[..slash], NumberStyles.None, CultureInfo.InvariantCulture, out var num) &&
             long.TryParse(text[(slash + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out var den) && den > 0)
         {
+            if (ticksPerQuarter <= 0)
+            {
+                throw new ArgumentException($"note-value grid '{text}' needs quarter-note timing, but this file uses SMPTE timing; give the grid in ticks instead");
+            }
+
             return Math.Max(1, ticksPerQuarter * 4L * num / den);
         }
 
