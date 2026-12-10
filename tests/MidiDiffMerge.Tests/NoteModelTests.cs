@@ -1,0 +1,60 @@
+namespace MidiDiffMerge.Tests;
+
+public class NoteModelTests
+{
+    [Fact]
+    public void ExtractNotes_PairsNoteOnWithNoteOffAndZeroVelocity()
+    {
+        MidiEvent[] events =
+        [
+            MidiEvent.NoteOn(0, 0, 60, 100),
+            MidiEvent.NoteOn(10, 1, 64, 80),
+            MidiEvent.NoteOff(480, 0, 60),
+            MidiEvent.NoteOn(500, 1, 64, 0),
+        ];
+
+        var notes = NoteModel.ExtractNotes(events);
+
+        Assert.Equal(new Note(0, 480, 60, 100, 0), notes[0]);
+        Assert.Equal(new Note(10, 490, 64, 80, 1), notes[1]);
+    }
+
+    [Fact]
+    public void ExtractNotes_OverlappingSamePitch_ClosesFirstInFirstOut()
+    {
+        MidiEvent[] events =
+        [
+            MidiEvent.NoteOn(0, 0, 60, 100),
+            MidiEvent.NoteOn(100, 0, 60, 50),
+            MidiEvent.NoteOff(200, 0, 60),
+            MidiEvent.NoteOff(300, 0, 60),
+        ];
+
+        var notes = NoteModel.ExtractNotes(events);
+
+        Assert.Equal(200, notes[0].Duration);
+        Assert.Equal(100, notes[0].Velocity);
+        Assert.Equal(200, notes[1].Duration);
+        Assert.Equal(50, notes[1].Velocity);
+    }
+
+    [Fact]
+    public void ExtractNotes_UnterminatedNote_EndsAtTrackEnd_AndStrayOffIsIgnored()
+    {
+        MidiEvent[] events = [MidiEvent.NoteOff(0, 0, 50), MidiEvent.NoteOn(100, 0, 60, 90)];
+
+        var notes = NoteModel.ExtractNotes(events, endTick: 1000);
+
+        Assert.Equal(new Note(100, 900, 60, 90, 0), Assert.Single(notes));
+    }
+
+    [Theory]
+    [InlineData(60, "C4")]
+    [InlineData(61, "C#4")]
+    [InlineData(0, "C-1")]
+    [InlineData(127, "G9")]
+    public void PitchName_UsesMiddleCAsC4(int pitch, string expected)
+    {
+        Assert.Equal(expected, NoteModel.PitchName(pitch));
+    }
+}

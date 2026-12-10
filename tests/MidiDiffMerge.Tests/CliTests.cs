@@ -1,0 +1,140 @@
+using MidiDiffMerge.Cli;
+using static MidiDiffMerge.Tests.SongBuilder;
+
+namespace MidiDiffMerge.Tests;
+
+public sealed class CliTests : IDisposable
+{
+    private readonly string _dir = Directory.CreateTempSubdirectory("mididiff-tests-").FullName;
+
+    public void Dispose() => Directory.Delete(_dir, recursive: true);
+
+    private string Write(string name, SongModel song)
+    {
+        var path = Path.Combine(_dir, name);
+        SmfWriter.WriteFile(song.ToFile(), path);
+        return path;
+    }
+
+    private static (int Code, string Out, string Err) Run(IGitRunner? git, params string[] args)
+    {
+        using var stdout = new StringWriter();
+        using var stderr = new StringWriter();
+        var code = CliApp.Run(args, stdout, stderr, git ?? new FakeGit());
+        return (code, stdout.ToString(), stderr.ToString());
+    }
+
+    [Fact]
+    public void Diff_DifferentFiles_ExitsOneAndPrintsChanges()
+    {
+        var a = Write("a.mid", Song(Track("Piano", N(0, 60))));
+        var b = Write("b.mid", Song(Track("Piano", N(0, 60), N(480, 62))));
+
+        var (code, output, _) = Run(null, a, b);
+
+        Assert.Equal(1, code);
+        Assert.Contains("+ 1:2", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Diff_JsonWithQuantize_TreatsJitterAsIdentical()
+    {
+        var a = Write("a.mid", Song(Track("Piano", N(0, 60))));
+        var b = Write("b.mid", Song(Track("Piano", N(5, 60, 475))));
+
+        var (code, output, _) = Run(null, "--json", "--quantize", "1/16", a, b);
+
+        Assert.Equal(0, code);
+        Assert.Contains("\"identical\": true", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Merge_Conflict_ExitsOneAndWritesReportAndOutput()
+    {
+        var b = Write("base.mid", Song(Track("Piano", N(0, 60))));
+        var o = Write("ours.mid", Song(Track("Piano", N(0, 60, velocity: 1))));
+        var t = Write("theirs.mid", Song(Track("Piano", N(0, 60, velocity: 2))));
+        var output = Path.Combine(_dir, "out.mid");
+
+        var (code, _, _) = Run(null, "merge", b, o, t, "-o", output);
+
+        Assert.Equal(1, code);
+        Assert.True(File.Exists(output));
+        var report = File.ReadAllText(output + ".conflicts.txt");
+        Assert.Contains("<<< Piano 1:1", report, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Merge_Clean_ExitsZero()
+    {
+        var b = Write("base.mid", Song(Track("Piano", N(0, 60))));
+        var o = Write("ours.mid", Song(Track("Piano", N(0, 60), N(480, 62))));
+        var t = Write("theirs.mid", Song(Track("Piano", N(0, 60), N(960, 64))));
+        var output = Path.Combine(_dir, "out.mid");
+
+        var (code, _, _) = Run(null, "merge", b, o, t, "-o", output);
+
+        Assert.Equal(0, code);
+        Assert.Equal(3, SongModel.Load(output).Tracks[0].Items.Count);
+    }
+
+    [Fact]
+    public void Diff_InvalidFile_ExitsTwo()
+    {
+        var bad = Path.Combine(_dir, "bad.mid");
+        File.WriteAllBytes(bad, [1, 2, 3]);
+
+        var (code, _, err) = Run(null, bad, bad);
+
+        Assert.Equal(2, code);
+        Assert.Contains("MThd", err, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TextConv_PrintsCanonicalDump()
+    {
+        var a = Write("a.mid", Song(Track("Piano", N(0, 60))));
+
+        var (code, output, _) = Run(null, "textconv", a);
+
+        Assert.Equal(0, code);
+        Assert.Contains("[Piano]", output, StringComparison.Ordinal);
+        Assert.Contains("tempo 120 bpm", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void GitInstall_RegistersDriversAndWritesAttributesIdempotently()
+    {
+        var git = new FakeGit();
+
+        var first = Run(git, "git-install", "--repo", _dir);
+        var second = Run(git, "git-install", "--repo", _dir);
+
+        Assert.Equal(0, first.Code);
+        Assert.Equal(0, second.Code);
+        Assert.Contains(git.Calls, c => c.Contains("merge.midi.driver") && c[^1].Contains("%O %A %B", StringComparison.Ordinal));
+        var lines = File.ReadAllLines(Path.Combine(_dir, ".gitattributes"));
+        Assert.Equal(GitInstaller.AttributeLines, lines);
+    }
+
+    [Theory]
+    [InlineData("1/16", 480, 120)]
+    [InlineData("1/4", 96, 96)]
+    [InlineData("30", 480, 30)]
+    [InlineData(null, 480, 0)]
+    public void ParseGrid_AcceptsTicksAndNoteValues(string? text, int ppq, long expected)
+    {
+        Assert.Equal(expected, ParsedArgs.ParseGrid(text, ppq));
+    }
+
+    private sealed class FakeGit : IGitRunner
+    {
+        public List<IReadOnlyList<string>> Calls { get; } = [];
+
+        public int Run(string workingDirectory, IReadOnlyList<string> arguments)
+        {
+            Calls.Add(arguments);
+            return 0;
+        }
+    }
+}
