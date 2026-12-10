@@ -74,6 +74,56 @@ public static class ItemAligner
     }
 
     /// <summary>
+    /// Extends an alignment with moves: an unmatched item of <paramref name="a"/> is paired with the nearest unmatched
+    /// item of <paramref name="b"/> that has the same kind, channel and key and an onset within
+    /// <see cref="DiffOptions.MoveWindow"/> (after snapping). Each item takes part in at most one pair.
+    /// Returns <paramref name="map"/> unchanged when move detection is disabled.
+    /// </summary>
+    public static int[] PairMoves(IReadOnlyList<MidiItem> a, IReadOnlyList<MidiItem> b, int[] map, DiffOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(a);
+        ArgumentNullException.ThrowIfNull(b);
+        ArgumentNullException.ThrowIfNull(map);
+        ArgumentNullException.ThrowIfNull(options);
+        if (options.MoveWindow <= 0)
+        {
+            return map;
+        }
+
+        var result = (int[])map.Clone();
+        var free = Unmatched(map, b.Count);
+        for (var i = 0; i < a.Count; i++)
+        {
+            if (result[i] >= 0)
+            {
+                continue;
+            }
+
+            var best = -1;
+            var bestDistance = long.MaxValue;
+            foreach (var j in free)
+            {
+                var distance = Math.Abs(options.Snap(a[i].Tick) - options.Snap(b[j].Tick));
+                if (distance <= options.MoveWindow && distance < bestDistance && IsSameSlot(a[i], b[j]))
+                {
+                    best = j;
+                    bestDistance = distance;
+                }
+            }
+
+            if (best >= 0)
+            {
+                result[i] = best;
+                free.Remove(best);
+            }
+        }
+
+        return result;
+    }
+
+    private static bool IsSameSlot(MidiItem a, MidiItem b) => a.Kind == b.Kind && a.Channel == b.Channel && a.Key == b.Key;
+
+    /// <summary>
     /// Indices of <paramref name="b"/> that are not the target of any match.
     /// </summary>
     public static List<int> Unmatched(int[] map, int countB)

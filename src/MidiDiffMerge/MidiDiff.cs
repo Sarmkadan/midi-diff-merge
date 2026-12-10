@@ -66,7 +66,7 @@ public static class MidiDiff
     public static IReadOnlyList<ItemChange> DiffItems(IReadOnlyList<MidiItem> left, IReadOnlyList<MidiItem> right, DiffOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        var map = ItemAligner.Align(left, right, options);
+        var map = ItemAligner.PairMoves(left, right, ItemAligner.Align(left, right, options), options);
         var changes = new List<ItemChange>();
         for (var i = 0; i < left.Count; i++)
         {

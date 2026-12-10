@@ -57,6 +57,7 @@ public sealed class ThreeWayMerger
             if (result is not null)
             {
                 merged.Add(result);
+                ReportOverlaps(label, result.Items, conflicts);
             }
         }
 
@@ -159,8 +160,8 @@ public sealed class ThreeWayMerger
     private List<MidiItem> MergeItems(
         string label, IReadOnlyList<MidiItem> b, IReadOnlyList<MidiItem> o, IReadOnlyList<MidiItem> t, List<ConflictRegion> conflicts)
     {
-        var bo = ItemAligner.Align(b, o, _options);
-        var bt = ItemAligner.Align(b, t, _options);
+        var bo = ItemAligner.PairMoves(b, o, ItemAligner.Align(b, o, _options), _options);
+        var bt = ItemAligner.PairMoves(b, t, ItemAligner.Align(b, t, _options), _options);
         var result = new List<MidiItem>();
         var local = new List<ConflictRegion>();
 
@@ -224,6 +225,36 @@ public sealed class ThreeWayMerger
         result.Sort(MidiItem.Order);
         conflicts.AddRange(Coalesce(local));
         return result;
+    }
+
+    /// <summary>
+    /// Reports every pair of same-channel, same-pitch notes whose sounding intervals overlap in the merged result.
+    /// The overlapping notes are listed in <see cref="ConflictRegion.Ours"/>.
+    /// </summary>
+    private static void ReportOverlaps(string label, IReadOnlyList<MidiItem> items, List<ConflictRegion> conflicts)
+    {
+        var regions = new List<ConflictRegion>();
+        foreach (var lane in items.Where(i => i.Kind == ItemKind.Note).GroupBy(i => (i.Channel, i.Key)))
+        {
+            // The note that ends latest so far covers every earlier note, so checking against it finds every overlap.
+            MidiItem? reaching = null;
+            foreach (var note in lane.OrderBy(i => i.Tick).ThenBy(i => i.EndTick))
+            {
+                if (reaching is not null && note.Tick < reaching.EndTick)
+                {
+                    regions.Add(new ConflictRegion(label, reaching.Tick, Math.Max(reaching.EndTick, note.EndTick),
+                        $"note {NoteModel.PitchName(note.Key)} overlaps another note of the same pitch on channel {note.Channel + 1}",
+                        [], [reaching, note], []));
+                }
+
+                if (reaching is null || note.EndTick > reaching.EndTick)
+                {
+                    reaching = note;
+                }
+            }
+        }
+
+        conflicts.AddRange(Coalesce(regions));
     }
 
     private static ConflictRegion Conflict(string label, string description, IReadOnlyList<MidiItem> b, MidiItem? o, MidiItem? t)

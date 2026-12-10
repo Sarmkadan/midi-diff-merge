@@ -173,4 +173,62 @@ public class ThreeWayMergerTests
         Assert.True(MidiDiff.Compare(merged, reread).IsEmpty);
         Assert.Contains(reread.Tracks[0].Items, i => i.Kind == ItemKind.ControlChange && i.Value == 0);
     }
+
+    [Fact]
+    public void Merge_OursMovesNoteTheirsChangesVelocity_IsChangeConflictNotRemoval()
+    {
+        var merger = new ThreeWayMerger(new DiffOptions { MoveWindow = 480 });
+        var b = Song(Track("Piano", N(0, 60)));
+        var o = Song(Track("Piano", N(480, 60)));
+        var t = Song(Track("Piano", N(0, 60, velocity: 50)));
+
+        var result = merger.Merge(b, o, t);
+
+        var conflict = Assert.Single(result.Conflicts);
+        Assert.Contains("changed differently", conflict.Description, StringComparison.Ordinal);
+        Assert.DoesNotContain("removed", conflict.Description, StringComparison.Ordinal);
+        Assert.Equal(N(0, 60), Assert.Single(conflict.Base));
+        var moved = Assert.Single(result.Merged.Tracks[0].Items);
+        Assert.Equal(480, moved.Tick);
+        Assert.Equal(100, moved.Value);
+
+        var reread = RoundTrip(result.Merged);
+        Assert.Equal(480, Assert.Single(reread.Tracks[0].Items).Tick);
+    }
+
+    [Fact]
+    public void Merge_OursMovesNoteTheirsUnchanged_KeepsMove()
+    {
+        var merger = new ThreeWayMerger(new DiffOptions { MoveWindow = 480 });
+        var b = Song(Track("Piano", N(0, 60), N(960, 64)));
+        var o = Song(Track("Piano", N(480, 60), N(960, 64)));
+
+        var result = merger.Merge(b, o, b);
+
+        Assert.False(result.HasConflicts);
+        Assert.Equal([N(480, 60), N(960, 64)], result.Merged.Tracks[0].Items);
+
+        var reread = RoundTrip(result.Merged);
+        Assert.Equal([N(480, 60), N(960, 64)], reread.Tracks[0].Items.Select(i => N(i.Tick, i.Key, i.Duration, i.Value)));
+    }
+
+    [Fact]
+    public void Merge_OursInsertsAtSlotTheirsMovedNoteTo_ReportsOverlapConflict()
+    {
+        var merger = new ThreeWayMerger(new DiffOptions { MoveWindow = 480 });
+        var b = Song(Track("Piano", N(0, 60)));
+        var o = Song(Track("Piano", N(0, 60), N(480, 60, 240)));
+        var t = Song(Track("Piano", N(480, 60)));
+
+        var result = merger.Merge(b, o, t);
+
+        var conflict = Assert.Single(result.Conflicts);
+        Assert.Contains("overlaps another note of the same pitch", conflict.Description, StringComparison.Ordinal);
+        Assert.Equal(2, conflict.Ours.Count);
+        Assert.Equal(480, conflict.StartTick);
+        Assert.Equal(960, conflict.EndTick);
+
+        var reread = RoundTrip(result.Merged);
+        Assert.Equal(2, reread.Tracks[0].Items.Count(i => i.Kind == ItemKind.Note && i.Tick == 480 && i.Key == 60));
+    }
 }

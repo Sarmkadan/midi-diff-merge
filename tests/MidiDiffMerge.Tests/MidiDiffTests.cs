@@ -92,6 +92,33 @@ public class MidiDiffTests
     }
 
     [Fact]
+    public void Compare_MoveWithinWindow_IsSingleChange()
+    {
+        var a = Song(Track("Keys", N(0, 60), N(960, 64)));
+        var b = Song(Track("Keys", N(480, 60), N(960, 64)));
+
+        var withoutMoves = MidiDiff.Compare(a, b).Tracks.Single().Changes;
+        var withMoves = MidiDiff.Compare(a, b, new DiffOptions { MoveWindow = 480 }).Tracks.Single().Changes;
+
+        Assert.Equal([ChangeKind.Removed, ChangeKind.Added], withoutMoves.Select(c => c.Kind));
+        var move = Assert.Single(withMoves);
+        Assert.Equal(ChangeKind.Changed, move.Kind);
+        Assert.Equal(0, move.Before!.Tick);
+        Assert.Equal(480, move.After!.Tick);
+    }
+
+    [Fact]
+    public void Compare_MoveOutsideWindow_StaysRemovedAndAdded()
+    {
+        var a = Song(Track("Keys", N(0, 60)));
+        var b = Song(Track("Keys", N(960, 60)));
+
+        var changes = MidiDiff.Compare(a, b, new DiffOptions { MoveWindow = 480 }).Tracks.Single().Changes;
+
+        Assert.Equal([ChangeKind.Removed, ChangeKind.Added], changes.Select(c => c.Kind));
+    }
+
+    [Fact]
     public void Compare_OffVelocity_ReportedOnlyWhenFlagIsSet()
     {
         var a = Song(Track("Lead", N(0, 60) with { OffVelocity = 20 }));

@@ -19,6 +19,12 @@ public sealed record DiffOptions
     public long OnsetTolerance { get; init; }
 
     /// <summary>
+    /// Maximum onset distance (after snapping) between a removed and an inserted item of the same kind, channel and
+    /// key that are reported as one moved item (a change) instead of a removal plus an insertion. 0 disables move detection.
+    /// </summary>
+    public long MoveWindow { get; init; }
+
+    /// <summary>
     /// Maximum duration difference (after snapping) that is not reported as a change.
     /// </summary>
     public long DurationTolerance { get; init; }
