@@ -16,7 +16,26 @@ public class NoteModelTests
         var notes = NoteModel.ExtractNotes(events);
 
         Assert.Equal(new Note(0, 480, 60, 100, 0), notes[0]);
-        Assert.Equal(new Note(10, 490, 64, 80, 1), notes[1]);
+        Assert.Equal(new Note(10, 490, 64, 80, 1, 64, ZeroVelocityOff: true), notes[1]);
+    }
+
+    [Fact]
+    public void ExtractNotes_KeepsReleaseVelocity_AndZeroVelocityOffForm()
+    {
+        MidiEvent[] events =
+        [
+            MidiEvent.NoteOn(0, 0, 60, 100),
+            MidiEvent.NoteOff(480, 0, 60, 20),
+            MidiEvent.NoteOn(0, 0, 62, 90),
+            MidiEvent.NoteOn(480, 0, 62, 0),
+        ];
+
+        var notes = NoteModel.ExtractNotes(events);
+
+        Assert.Equal(new Note(0, 480, 60, 100, 0, 20, false), notes[0]);
+        Assert.Equal(new Note(0, 480, 62, 90, 0, 64, true), notes[1]);
+        Assert.True(MidiEvent.NoteOn(480, 0, 62, 0).ContentEquals(NoteModel.ToEvents(notes[1]).Last()));
+        Assert.True(MidiEvent.NoteOff(480, 0, 60, 20).ContentEquals(NoteModel.ToEvents(notes[0]).Last()));
     }
 
     [Fact]

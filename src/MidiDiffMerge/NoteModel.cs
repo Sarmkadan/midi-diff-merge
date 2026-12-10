@@ -2,8 +2,11 @@ namespace MidiDiffMerge;
 
 /// <summary>
 /// A sounding note built from a note-on/note-off pair.
+/// <see cref="OffVelocity"/> is the release velocity (0-127) of a 0x80 note-off, or 64 when none was recorded.
+/// <see cref="ZeroVelocityOff"/> is true when the note was released by a 0x90 note-on with velocity 0,
+/// which is then written back in that form.
 /// </summary>
-public sealed record Note(long Tick, long Duration, int Pitch, int Velocity, int Channel);
+public sealed record Note(long Tick, long Duration, int Pitch, int Velocity, int Channel, int OffVelocity = 64, bool ZeroVelocityOff = false);
 
 /// <summary>
 /// Pairs note-on and note-off events into <see cref="Note"/> records.
@@ -38,7 +41,9 @@ public static class NoteModel
                 if (open.TryGetValue(key, out var queue) && queue.Count > 0)
                 {
                     var on = queue.Dequeue();
-                    notes.Add(new Note(on.Tick, ev.Tick - on.Tick, on.Data[0], on.Data[1], on.Channel));
+                    var zeroVelocity = ev.Command == 0x90;
+                    var offVelocity = zeroVelocity ? 64 : ev.Data[1];
+                    notes.Add(new Note(on.Tick, ev.Tick - on.Tick, on.Data[0], on.Data[1], on.Channel, offVelocity, zeroVelocity));
                 }
             }
         }
@@ -59,7 +64,10 @@ public static class NoteModel
     {
         ArgumentNullException.ThrowIfNull(note);
         yield return MidiEvent.NoteOn(note.Tick, note.Channel, note.Pitch, note.Velocity);
-        yield return MidiEvent.NoteOff(note.Tick + note.Duration, note.Channel, note.Pitch);
+        var off = note.Tick + note.Duration;
+        yield return note.ZeroVelocityOff
+            ? MidiEvent.NoteOn(off, note.Channel, note.Pitch, 0)
+            : MidiEvent.NoteOff(off, note.Channel, note.Pitch, note.OffVelocity);
     }
 
     public static string PitchName(int pitch)

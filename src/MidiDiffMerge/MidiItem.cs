@@ -26,10 +26,25 @@ public sealed record MidiItem(ItemKind Kind, long Tick, int Channel, int Key, in
 {
     public long EndTick => Tick + Duration;
 
+    /// <summary>
+    /// Note only: release velocity written with the note-off. Not part of identity; compared only when
+    /// <see cref="DiffOptions.CompareOffVelocity"/> is set.
+    /// </summary>
+    public int OffVelocity { get; init; } = 64;
+
+    /// <summary>
+    /// Note only: true when the note-off was a 0x90 note-on with velocity 0 and is written back in that form.
+    /// </summary>
+    public bool ZeroVelocityOff { get; init; }
+
     public static MidiItem FromNote(Note note)
     {
         ArgumentNullException.ThrowIfNull(note);
-        return new MidiItem(ItemKind.Note, note.Tick, note.Channel, note.Pitch, note.Velocity, note.Duration);
+        return new MidiItem(ItemKind.Note, note.Tick, note.Channel, note.Pitch, note.Velocity, note.Duration)
+        {
+            OffVelocity = note.OffVelocity,
+            ZeroVelocityOff = note.ZeroVelocityOff,
+        };
     }
 
     public static MidiItem TimeSignature(long tick, int numerator, int denominatorPower, int clocks = 24, int thirtySeconds = 8) =>
@@ -46,7 +61,7 @@ public sealed record MidiItem(ItemKind Kind, long Tick, int Channel, int Key, in
         switch (Kind)
         {
             case ItemKind.Note:
-                return NoteModel.ToEvents(new Note(Tick, Duration, Key, Value, Channel));
+                return NoteModel.ToEvents(new Note(Tick, Duration, Key, Value, Channel, OffVelocity, ZeroVelocityOff));
             case ItemKind.ControlChange:
                 return [MidiEvent.ControlChange(Tick, Channel, Key, Value)];
             case ItemKind.ProgramChange:

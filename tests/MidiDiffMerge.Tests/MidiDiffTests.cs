@@ -92,6 +92,18 @@ public class MidiDiffTests
     }
 
     [Fact]
+    public void Compare_OffVelocity_ReportedOnlyWhenFlagIsSet()
+    {
+        var a = Song(Track("Lead", N(0, 60) with { OffVelocity = 20 }));
+        var b = Song(Track("Lead", N(0, 60) with { OffVelocity = 90 }));
+
+        Assert.True(MidiDiff.Compare(a, b).IsEmpty);
+        var change = Assert.Single(MidiDiff.Compare(a, b, new DiffOptions { CompareOffVelocity = true }).Tracks.Single().Changes);
+        Assert.Equal(ChangeKind.Changed, change.Kind);
+        Assert.Equal(90, change.After!.OffVelocity);
+    }
+
+    [Fact]
     public void Compare_CcProgramTempoAndTimeSignatureChanges()
     {
         var a = Song([MidiItem.Tempo(0, 500_000), MidiItem.TimeSignature(0, 4, 2)],

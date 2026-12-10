@@ -28,6 +28,11 @@ public sealed record DiffOptions
     /// </summary>
     public int VelocityTolerance { get; init; }
 
+    /// <summary>
+    /// When true, a note whose release velocity differs (<see cref="MidiItem.OffVelocity"/>) is reported as changed.
+    /// </summary>
+    public bool CompareOffVelocity { get; init; }
+
     public long Snap(long ticks)
     {
         if (Quantize <= 0)
@@ -62,7 +67,8 @@ public sealed record DiffOptions
         if (a.Kind == ItemKind.Note)
         {
             return Math.Abs(Snap(a.Duration) - Snap(b.Duration)) <= DurationTolerance &&
-                   Math.Abs(a.Value - b.Value) <= VelocityTolerance;
+                   Math.Abs(a.Value - b.Value) <= VelocityTolerance &&
+                   (!CompareOffVelocity || a.OffVelocity == b.OffVelocity);
         }
 
         return a.Value == b.Value;

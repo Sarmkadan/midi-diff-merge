@@ -73,6 +73,30 @@ public class SmfRoundTripTests
     }
 
     [Fact]
+    public void RoundTrip_ZeroVelocityOffsAndReleaseVelocity_KeepEventsIdentical()
+    {
+        MidiEvent[] events =
+        [
+            MidiEvent.NoteOn(0, 0, 60, 100),
+            MidiEvent.NoteOn(480, 0, 60, 0),
+            MidiEvent.NoteOn(480, 0, 64, 90),
+            MidiEvent.NoteOff(960, 0, 64, 20),
+            MidiEvent.EndOfTrack(960),
+        ];
+        var bytes = SmfWriter.ToBytes(new MidiFile(1, 480, [new MidiTrack(events)]));
+
+        var song = SongModel.FromFile(SmfReader.Read(bytes));
+        var written = SmfWriter.ToBytes(song.ToFile());
+
+        Assert.Equal(bytes, written);
+        var roundTripped = SmfReader.Read(written).Tracks.Single().Events;
+        Assert.Equal(events.Length, roundTripped.Count);
+        Assert.All(events.Zip(roundTripped), p => Assert.True(p.First.ContentEquals(p.Second)));
+        Assert.Contains(song.Tracks.Single().Items, i => i.Key == 60 && i.ZeroVelocityOff && i.OffVelocity == 64);
+        Assert.Contains(song.Tracks.Single().Items, i => i.Key == 64 && !i.ZeroVelocityOff && i.OffVelocity == 20);
+    }
+
+    [Fact]
     public void Read_SkipsUnknownChunks()
     {
         var song = SongBuilder.Song(SongBuilder.Track("A", SongBuilder.N(0, 60)));
