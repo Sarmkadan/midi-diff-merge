@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>MidiDiffMerge</RootNamespace>
+    <AssemblyName>MidiDiffMerge</AssemblyName>
+    <IsPackable>true</IsPackable>
+
+    <PackageId>MidiDiffMerge</PackageId>
+    <Version>0.1.0</Version>
+    <Authors>Vladyslav Zaiets</Authors>
+    <Description>Semantic diff and three-way merge for Standard MIDI Files.</Description>
+    <PackageTags>midi;smf;diff;merge;git</PackageTags>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <RepositoryType>git</RepositoryType>
+  </PropertyGroup>
+
+</Project>

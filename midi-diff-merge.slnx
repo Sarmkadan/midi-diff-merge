@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/MidiDiffMerge/MidiDiffMerge.csproj" />
+    <Project Path="src/MidiDiffMerge.Cli/MidiDiffMerge.Cli.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/MidiDiffMerge.Tests/MidiDiffMerge.Tests.csproj" />
+  </Folder>
+</Solution>
