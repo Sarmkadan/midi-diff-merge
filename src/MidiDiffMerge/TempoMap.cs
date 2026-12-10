@@ -128,6 +128,23 @@ public sealed class TempoMap
     }
 
     /// <summary>
+    /// True when the time signature at <paramref name="index"/> starts on a barline of the meter in force before it.
+    /// Entry 0 and every entry in absolute-time mode count as aligned. A false result means <see cref="ToBarBeat"/>
+    /// counts the partial bar before the change as a full bar.
+    /// </summary>
+    public bool StartsOnBarline(int index)
+    {
+        if (Smpte is not null || index <= 0)
+        {
+            return true;
+        }
+
+        var before = TimeSignatures[index - 1];
+        var barTicks = Math.Max(1, TicksPerQuarter * 4L / before.Denominator) * before.Numerator;
+        return (TimeSignatures[index].Tick - before.Tick) % barTicks == 0;
+    }
+
+    /// <summary>
     /// Formats a tick as bar:beat, or as "hh:mm:ss:ff" timecode in absolute-time mode.
     /// </summary>
     public string FormatPosition(long tick) => Smpte is null ? ToBarBeat(tick).ToString() : Smpte.FormatTimecode(tick);

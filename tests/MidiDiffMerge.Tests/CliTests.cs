@@ -49,6 +49,29 @@ public sealed class CliTests : IDisposable
     }
 
     [Fact]
+    public void Diff_PositionsSeconds_PrintsSecondsFromStart()
+    {
+        var a = Write("a.mid", Song(Track("Piano", N(0, 60))));
+        var b = Write("b.mid", Song(Track("Piano", N(0, 60), N(960, 62))));
+
+        var (code, output, _) = Run(null, "--positions", "seconds", a, b);
+
+        Assert.Equal(1, code);
+        Assert.Contains("+ 1.000 s    note D4", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Diff_PositionsUnknownValue_ExitsTwo()
+    {
+        var a = Write("a.mid", Song(Track("Piano", N(0, 60))));
+
+        var (code, _, err) = Run(null, "--positions", "beats", a, a);
+
+        Assert.Equal(2, code);
+        Assert.Contains("invalid positions value 'beats'", err, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Merge_Conflict_ExitsOneAndWritesReportAndOutput()
     {
         var b = Write("base.mid", Song(Track("Piano", N(0, 60))));

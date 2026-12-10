@@ -12,6 +12,27 @@ public static class ReportFormatter
 {
     private static readonly JsonSerializerOptions _jsonOptions = new() { WriteIndented = true };
 
+    /// <summary>
+    /// How positions are printed: bar:beat (timecode for SMPTE files), or seconds from the start of the file.
+    /// </summary>
+    public enum PositionStyle
+    {
+        BarBeat,
+        Seconds,
+    }
+
+    /// <summary>
+    /// Formats a tick in the requested style, using the map of the file the tick belongs to.
+    /// Seconds are printed with three decimals and the unit, for example "1.500 s".
+    /// </summary>
+    private static string Position(TempoMap map, long tick, PositionStyle style)
+    {
+        ArgumentNullException.ThrowIfNull(map);
+        return style == PositionStyle.Seconds
+            ? string.Create(CultureInfo.InvariantCulture, $"{map.ToSeconds(tick):0.000} s")
+            : map.FormatPosition(tick);
+    }
+
     public static string Describe(MidiItem item, TempoMap map)
     {
         ArgumentNullException.ThrowIfNull(item);
@@ -28,12 +49,18 @@ public static class ReportFormatter
         };
     }
 
-    public static string FormatText(SongDiff diff, string leftName = "a", string rightName = "b")
+    public static string FormatText(SongDiff diff, string leftName = "a", string rightName = "b", PositionStyle positions = PositionStyle.BarBeat)
     {
         ArgumentNullException.ThrowIfNull(diff);
         var sb = new StringBuilder();
         sb.Append("--- ").Append(leftName).Append('\n');
         sb.Append("+++ ").Append(rightName).Append('\n');
+        foreach (var warning in OffBarlineWarnings(leftName, diff.Left.TempoMap, positions)
+                     .Concat(OffBarlineWarnings(rightName, diff.Right.TempoMap, positions)))
+        {
+            sb.Append("warning: ").Append(warning).Append('\n');
+        }
+
         if (diff.IsEmpty)
         {
             sb.Append("no semantic differences\n");
@@ -57,7 +84,7 @@ public static class ReportFormatter
             sb.Append("@@ ").Append(track.Label).Append(status).Append(" @@\n");
             foreach (var change in track.Changes)
             {
-                sb.Append(FormatChange(change, diff.Left.TempoMap, diff.Right.TempoMap)).Append('\n');
+                sb.Append(FormatChange(change, diff.Left.TempoMap, diff.Right.TempoMap, positions)).Append('\n');
             }
 
             if (track.OthersChanged)
@@ -69,7 +96,7 @@ public static class ReportFormatter
         return sb.ToString();
     }
 
-    public static string FormatJson(SongDiff diff)
+    public static string FormatJson(SongDiff diff, PositionStyle positions = PositionStyle.BarBeat)
     {
         ArgumentNullException.ThrowIfNull(diff);
         var tracks = new JsonArray();
@@ -83,7 +110,7 @@ public static class ReportFormatter
                 {
                     ["change"] = c.Kind.ToString().ToLowerInvariant(),
                     ["tick"] = c.Tick,
-                    ["position"] = map.FormatPosition(c.Tick),
+                    ["position"] = Position(map, c.Tick, positions),
                     ["before"] = ItemJson(c.Before),
                     ["after"] = ItemJson(c.After),
                 });
@@ -98,16 +125,24 @@ public static class ReportFormatter
             });
         }
 
+        var warnings = new JsonArray();
+        foreach (var warning in OffBarlineWarnings("left", diff.Left.TempoMap, positions)
+                     .Concat(OffBarlineWarnings("right", diff.Right.TempoMap, positions)))
+        {
+            warnings.Add(warning);
+        }
+
         var root = new JsonObject
         {
             ["identical"] = diff.IsEmpty,
             ["headerChanged"] = diff.HeaderChanged,
+            ["warnings"] = warnings,
             ["tracks"] = tracks,
         };
         return root.ToJsonString(_jsonOptions);
     }
 
-    public static string FormatConflicts(MergeResult result, TempoMap map)
+    public static string FormatConflicts(MergeResult result, TempoMap map, PositionStyle positions = PositionStyle.BarBeat)
     {
         ArgumentNullException.ThrowIfNull(result);
         ArgumentNullException.ThrowIfNull(map);
@@ -116,10 +151,10 @@ public static class ReportFormatter
         foreach (var c in result.Conflicts)
         {
             sb.Append(CultureInfo.InvariantCulture,
-                $"\n<<< {c.Track} {map.FormatPosition(c.StartTick)} .. {map.FormatPosition(c.EndTick)}: {c.Description}\n");
-            AppendSide(sb, "base  ", c.Base, map);
-            AppendSide(sb, "ours  ", c.Ours, map);
-            AppendSide(sb, "theirs", c.Theirs, map);
+                $"\n<<< {c.Track} {Position(map, c.StartTick, positions)} .. {Position(map, c.EndTick, positions)}: {c.Description}\n");
+            AppendSide(sb, "base  ", c.Base, map, positions);
+            AppendSide(sb, "ours  ", c.Ours, map, positions);
+            AppendSide(sb, "theirs", c.Theirs, map, positions);
             sb.Append(">>>\n");
         }
 
@@ -138,7 +173,7 @@ public static class ReportFormatter
         sb.Append('[').Append(MidiDiff.TempoMapLabel).Append("]\n");
         foreach (var item in song.Conductor)
         {
-            sb.Append(Line(item, map)).Append('\n');
+            sb.Append(Line(item, map, PositionStyle.BarBeat)).Append('\n');
         }
 
         for (var i = 0; i < song.Tracks.Count; i++)
@@ -147,7 +182,7 @@ public static class ReportFormatter
             sb.Append('[').Append(track.Label(i)).Append("]\n");
             foreach (var item in track.Items)
             {
-                sb.Append(Line(item, map)).Append('\n');
+                sb.Append(Line(item, map, PositionStyle.BarBeat)).Append('\n');
             }
 
             foreach (var ev in track.Others.Where(e => !e.IsMeta(MidiEvent.MetaTrackName)))
@@ -159,8 +194,31 @@ public static class ReportFormatter
         return sb.ToString();
     }
 
-    private static string Line(MidiItem item, TempoMap map) =>
-        string.Create(CultureInfo.InvariantCulture, $"{map.FormatPosition(item.Tick),-10} {Describe(item, map)}");
+    private static string Line(MidiItem item, TempoMap map, PositionStyle style) =>
+        string.Create(CultureInfo.InvariantCulture, $"{Position(map, item.Tick, style),-10} {Describe(item, map)}");
+
+    /// <summary>
+    /// One warning per time signature in <paramref name="map"/> that does not start on a barline of the meter before it.
+    /// The position is taken in that previous meter, because <see cref="TempoMap.ToBarBeat"/> already moves the change to the next bar.
+    /// </summary>
+    private static IEnumerable<string> OffBarlineWarnings(string side, TempoMap map, PositionStyle style)
+    {
+        for (var i = 1; i < map.TimeSignatures.Count; i++)
+        {
+            if (map.StartsOnBarline(i))
+            {
+                continue;
+            }
+
+            var sig = map.TimeSignatures[i];
+            var before = map.TimeSignatures[i - 1];
+            var at = style == PositionStyle.Seconds
+                ? Position(map, sig.Tick, style)
+                : Position(new TempoMap(map.TicksPerQuarter, null, map.TimeSignatures.Take(i)), sig.Tick, style);
+            yield return string.Create(CultureInfo.InvariantCulture,
+                $"{side}: time signature {sig.Numerator}/{sig.Denominator} at {at} is not on a barline of {before.Numerator}/{before.Denominator}; the partial bar before it counts as a full bar");
+        }
+    }
 
     private static string OtherEvent(MidiEvent ev) => ev.Kind switch
     {
@@ -173,21 +231,22 @@ public static class ReportFormatter
         ? Convert.ToHexString(data)
         : Convert.ToHexString(data, 0, 32) + string.Create(CultureInfo.InvariantCulture, $"... ({data.Length} bytes)");
 
-    private static string FormatChange(ItemChange change, TempoMap left, TempoMap right)
+    private static string FormatChange(ItemChange change, TempoMap left, TempoMap right, PositionStyle style)
     {
         switch (change.Kind)
         {
             case ChangeKind.Added:
-                return "+ " + Line(change.After!, right);
+                return "+ " + Line(change.After!, right, style);
             case ChangeKind.Removed:
-                return "- " + Line(change.Before!, left);
+                return "- " + Line(change.Before!, left, style);
             default:
                 var b = change.Before!;
                 var a = change.After!;
                 var parts = new List<string>();
                 if (a.Tick != b.Tick)
                 {
-                    parts.Add($"moved {left.FormatPosition(b.Tick)} -> {right.FormatPosition(a.Tick)}");
+                    // Each side is printed in its own map: the same raw tick can read as different bars on each side.
+                    parts.Add($"moved {Position(left, b.Tick, style)} -> {Position(right, a.Tick, style)}");
                 }
 
                 if (a.Value != b.Value)
@@ -201,11 +260,11 @@ public static class ReportFormatter
                     parts.Add(string.Create(CultureInfo.InvariantCulture, $"len {b.Duration}t -> {a.Duration}t"));
                 }
 
-                return "~ " + Line(b, left) + " | " + string.Join(", ", parts);
+                return "~ " + Line(b, left, style) + " | " + string.Join(", ", parts);
         }
     }
 
-    private static void AppendSide(StringBuilder sb, string label, IReadOnlyList<MidiItem> items, TempoMap map)
+    private static void AppendSide(StringBuilder sb, string label, IReadOnlyList<MidiItem> items, TempoMap map, PositionStyle style)
     {
         if (items.Count == 0)
         {
@@ -215,7 +274,7 @@ public static class ReportFormatter
 
         foreach (var item in items)
         {
-            sb.Append(label).Append(": ").Append(Line(item, map)).Append('\n');
+            sb.Append(label).Append(": ").Append(Line(item, map, style)).Append('\n');
         }
     }
 

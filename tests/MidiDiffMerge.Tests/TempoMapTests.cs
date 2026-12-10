@@ -42,4 +42,14 @@ public class TempoMapTests
         Assert.Equal(3, map.TimeSignatures[0].Numerator);
         Assert.Equal("2:1", map.FormatPosition(1440));
     }
+
+    [Fact]
+    public void StartsOnBarline_ChecksChangeAgainstPreviousMeter()
+    {
+        var aligned = new TempoMap(480, null, [new TimeSignatureChange(0, 4, 4), new TimeSignatureChange(1920, 3, 4)]);
+        var midBar = new TempoMap(480, null, [new TimeSignatureChange(0, 4, 4), new TimeSignatureChange(2400, 3, 4)]);
+
+        Assert.True(aligned.StartsOnBarline(1));
+        Assert.False(midBar.StartsOnBarline(1));
+    }
 }

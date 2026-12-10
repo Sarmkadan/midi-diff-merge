@@ -17,6 +17,8 @@ public sealed class ParsedArgs
 
     public string? Quantize { get; private set; }
 
+    public ReportFormatter.PositionStyle Positions { get; private set; } = ReportFormatter.PositionStyle.BarBeat;
+
     public long OnsetTolerance { get; private set; }
 
     public long DurationTolerance { get; private set; }
@@ -43,6 +45,9 @@ public sealed class ParsedArgs
                     break;
                 case "--quantize":
                     result.Quantize = Value(args, ref i);
+                    break;
+                case "--positions":
+                    result.Positions = ParsePositions(Value(args, ref i));
                     break;
                 case "--onset-tolerance":
                     result.OnsetTolerance = Number(args, ref i);
@@ -106,6 +111,13 @@ public sealed class ParsedArgs
 
         throw new ArgumentException($"invalid quantize value '{text}'");
     }
+
+    private static ReportFormatter.PositionStyle ParsePositions(string text) => text switch
+    {
+        "bars" => ReportFormatter.PositionStyle.BarBeat,
+        "seconds" => ReportFormatter.PositionStyle.Seconds,
+        _ => throw new ArgumentException($"invalid positions value '{text}'; use bars or seconds"),
+    };
 
     private static string Value(IReadOnlyList<string> args, ref int i)
     {

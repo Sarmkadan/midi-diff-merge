@@ -187,4 +187,63 @@ public class MidiDiffTests
         Assert.Equal(2, changes.GetArrayLength());
         Assert.Equal("1:1", changes[0].GetProperty("position").GetString());
     }
+
+    [Fact]
+    public void FormatText_TimeSignatureAtBar2OnOneSide_MovedNoteShowsBothPositionsExactly()
+    {
+        // Theirs switches to 3/4 at bar 2 and moves the bar-3 downbeat note to the bar-3 downbeat of its new meter.
+        var a = Song(Track("Piano", N(3840, 60)));
+        var b = Song([MidiItem.Tempo(0, 500_000), MidiItem.TimeSignature(0, 4, 2), MidiItem.TimeSignature(1920, 3, 2)], Track("Piano", N(3360, 60)));
+
+        var text = ReportFormatter.FormatText(MidiDiff.Compare(a, b, new DiffOptions { MoveWindow = 1920 }), "a.mid", "b.mid");
+
+        Assert.Equal(
+            "--- a.mid\n+++ b.mid\n@@ (tempo map) @@\n+ 2:1        time signature 3/4\n@@ Piano @@\n" +
+            "~ 3:1        note C4 vel 100 len 1 beat (480t) ch1 | moved 3:1 -> 3:1\n",
+            text);
+    }
+
+    [Fact]
+    public void FormatText_TimeSignatureAtBar2OnOneSide_SecondsModeUsesEachSidesTempoMap()
+    {
+        var a = Song(Track("Piano", N(3840, 60)));
+        var b = Song([MidiItem.Tempo(0, 500_000), MidiItem.TimeSignature(0, 4, 2), MidiItem.TimeSignature(1920, 3, 2)], Track("Piano", N(3360, 60)));
+
+        var text = ReportFormatter.FormatText(
+            MidiDiff.Compare(a, b, new DiffOptions { MoveWindow = 1920 }), "a.mid", "b.mid", ReportFormatter.PositionStyle.Seconds);
+
+        Assert.Equal(
+            "--- a.mid\n+++ b.mid\n@@ (tempo map) @@\n+ 2.000 s    time signature 3/4\n@@ Piano @@\n" +
+            "~ 4.000 s    note C4 vel 100 len 1 beat (480t) ch1 | moved 4.000 s -> 3.500 s\n",
+            text);
+    }
+
+    [Fact]
+    public void FormatText_TimeSignatureOffBarline_PrintsWarningWithPositionInPreviousMeter()
+    {
+        // 3/4 starts at tick 2400, which is beat 2 of bar 2 in 4/4.
+        var a = Song(Track("Piano", N(0, 60)));
+        var b = Song([MidiItem.Tempo(0, 500_000), MidiItem.TimeSignature(0, 4, 2), MidiItem.TimeSignature(2400, 3, 2)], Track("Piano", N(0, 60)));
+
+        var text = ReportFormatter.FormatText(MidiDiff.Compare(a, b), "a.mid", "b.mid");
+
+        Assert.Equal(
+            "--- a.mid\n+++ b.mid\n" +
+            "warning: b.mid: time signature 3/4 at 2:2 is not on a barline of 4/4; the partial bar before it counts as a full bar\n" +
+            "@@ (tempo map) @@\n+ 3:1        time signature 3/4\n",
+            text);
+    }
+
+    [Fact]
+    public void FormatJson_TimeSignatureOffBarline_ListsWarning()
+    {
+        var a = Song(Track("Piano", N(0, 60)));
+        var b = Song([MidiItem.Tempo(0, 500_000), MidiItem.TimeSignature(0, 4, 2), MidiItem.TimeSignature(2400, 3, 2)], Track("Piano", N(0, 60)));
+
+        using var doc = System.Text.Json.JsonDocument.Parse(ReportFormatter.FormatJson(MidiDiff.Compare(a, b)));
+
+        Assert.Equal(
+            "right: time signature 3/4 at 2:2 is not on a barline of 4/4; the partial bar before it counts as a full bar",
+            doc.RootElement.GetProperty("warnings")[0].GetString());
+    }
 }

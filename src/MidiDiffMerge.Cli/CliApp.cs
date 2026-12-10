@@ -18,6 +18,7 @@ public static class CliApp
         options:
           --json                    machine-readable diff output
           --quantize <ticks|1/N>    snap onsets and lengths to a grid before comparing
+          --positions <bars|seconds>  position labels: bar:beat (default) or seconds from the start
           --onset-tolerance <t>     ticks two onsets may differ and still match
           --duration-tolerance <t>  ticks a length may differ without a change
           --velocity-tolerance <v>  velocity difference ignored
@@ -63,7 +64,9 @@ public static class CliApp
         var left = SongModel.Load(parsed.Files[0]);
         var right = SongModel.Load(parsed.Files[1]);
         var diff = MidiDiff.Compare(left, right, parsed.Options(left.TicksPerQuarter));
-        stdout.Write(parsed.Json ? ReportFormatter.FormatJson(diff) + "\n" : ReportFormatter.FormatText(diff, parsed.Files[0], parsed.Files[1]));
+        stdout.Write(parsed.Json
+            ? ReportFormatter.FormatJson(diff, parsed.Positions) + "\n"
+            : ReportFormatter.FormatText(diff, parsed.Files[0], parsed.Files[1], parsed.Positions));
         return diff.IsEmpty ? 0 : 1;
     }
 
@@ -88,7 +91,7 @@ public static class CliApp
             return 0;
         }
 
-        var report = ReportFormatter.FormatConflicts(result, result.Merged.TempoMap);
+        var report = ReportFormatter.FormatConflicts(result, result.Merged.TempoMap, parsed.Positions);
         var reportPath = parsed.Report ?? parsed.Output + ".conflicts.txt";
         if (reportPath == "-")
         {

@@ -52,6 +52,7 @@ Options shared by diff and merge:
 | --- | --- |
 | `--json` | JSON output for tooling (diff only) |
 | `--quantize 1/16` or `--quantize 120` | snap onsets and lengths to a grid before comparing |
+| `--positions bars` or `--positions seconds` | print positions as bar:beat (default) or seconds from the start of the file |
 | `--onset-tolerance <ticks>` | onsets this close still count as the same note |
 | `--duration-tolerance <ticks>` | length difference that is not reported |
 | `--velocity-tolerance <n>` | velocity difference that is not reported |
