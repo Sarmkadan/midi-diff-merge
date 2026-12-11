@@ -8,14 +8,91 @@ namespace MidiDiffMerge;
 /// </summary>
 public static class SmfReader
 {
-    public static MidiFile ReadFile(string path) => Read(File.ReadAllBytes(path));
+    /// <summary>Default upper bound, in bytes, for inputs accepted by <see cref="ReadFile(string)"/> and <see cref="Read(Stream)"/>.</summary>
+    public const long DefaultMaxFileBytes = 64L * 1024 * 1024;
 
-    public static MidiFile Read(Stream stream)
+    private const int MinHeaderBytes = 14;
+    private const int CopyChunkBytes = 81_920;
+
+    public static MidiFile ReadFile(string path) => ReadFile(path, DefaultMaxFileBytes);
+
+    /// <summary>
+    /// Reads a file, rejecting it before its body is loaded when it is larger than <paramref name="maxBytes"/>
+    /// or does not start with an MThd chunk.
+    /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="path"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxBytes"/> is smaller than 14, the minimum header size.</exception>
+    /// <exception cref="MidiFormatException">The file is over the limit or is not a valid SMF header.</exception>
+    public static MidiFile ReadFile(string path, long maxBytes)
     {
-        using var ms = new MemoryStream();
-        stream.CopyTo(ms);
-        return Read(ms.ToArray());
+        ArgumentNullException.ThrowIfNull(path);
+        ValidateMaxBytes(maxBytes);
+
+        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        var length = fs.Length;
+        if (length > maxBytes)
+        {
+            throw LimitExceeded(length, maxBytes);
+        }
+
+        if (length < MinHeaderBytes)
+        {
+            throw new MidiFormatException("Missing MThd header chunk.");
+        }
+
+        var data = new byte[length];
+        fs.ReadExactly(data.AsSpan(0, 4));
+        if (!data.AsSpan(0, 4).SequenceEqual("MThd"u8))
+        {
+            throw new MidiFormatException("Missing MThd header chunk.");
+        }
+
+        fs.ReadExactly(data.AsSpan(4));
+        return Read(data);
     }
+
+    public static MidiFile Read(Stream stream) => Read(stream, DefaultMaxFileBytes);
+
+    /// <summary>
+    /// Reads SMF data from a stream, stopping as soon as more than <paramref name="maxBytes"/> have been read.
+    /// The stream does not need to be seekable.
+    /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="stream"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxBytes"/> is smaller than 14, the minimum header size.</exception>
+    /// <exception cref="MidiFormatException">The stream holds more than the limit or is not valid SMF.</exception>
+    public static MidiFile Read(Stream stream, long maxBytes)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        ValidateMaxBytes(maxBytes);
+
+        using var ms = new MemoryStream();
+        var chunk = new byte[CopyChunkBytes];
+        long total = 0;
+        int read;
+        while ((read = stream.Read(chunk, 0, chunk.Length)) > 0)
+        {
+            total += read;
+            if (total > maxBytes)
+            {
+                throw LimitExceeded(total, maxBytes);
+            }
+
+            ms.Write(chunk, 0, read);
+        }
+
+        return Read(ms.GetBuffer().AsSpan(0, (int)total));
+    }
+
+    private static void ValidateMaxBytes(long maxBytes)
+    {
+        if (maxBytes < MinHeaderBytes)
+        {
+            throw new ArgumentOutOfRangeException(nameof(maxBytes), maxBytes, $"Limit must be at least {MinHeaderBytes} bytes.");
+        }
+    }
+
+    private static MidiFormatException LimitExceeded(long length, long maxBytes) =>
+        new(FormattableString.Invariant($"File is {length} bytes, larger than the {maxBytes} byte limit for MIDI files."));
 
     public static MidiFile Read(ReadOnlySpan<byte> data)
     {
