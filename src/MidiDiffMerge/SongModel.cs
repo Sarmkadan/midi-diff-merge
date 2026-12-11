@@ -150,7 +150,7 @@ public sealed class SongModel
             perTrack.Add([]);
         }
 
-        perTrack[0].AddRange(Conductor.SelectMany(i => i.ToEvents()));
+        perTrack[0].AddRange(Conductor.SelectMany(i => i.ToEvents()).Select(e => (Event: e, ZeroLengthOff: false)));
         var ends = Tracks.Select(t => t.EndTick).DefaultIfEmpty(0).ToList();
 
         if (targetFormat == 0)
@@ -206,15 +206,27 @@ public sealed class SongModel
         return new TrackModel(name, items, others, end);
     }
 
-    private static List<MidiEvent> TrackEvents(TrackModel track) =>
-        [.. track.Others, .. track.Items.SelectMany(i => i.ToEvents())];
+    /// <summary>
+    /// Events of a track, each flagged when it is the note-off of a zero-length note.
+    /// </summary>
+    private static List<(MidiEvent Event, bool ZeroLengthOff)> TrackEvents(TrackModel track)
+    {
+        var events = track.Others.Select(e => (Event: e, ZeroLengthOff: false)).ToList();
+        foreach (var item in track.Items)
+        {
+            var zeroLength = item.Kind == ItemKind.Note && item.Duration == 0;
+            events.AddRange(item.ToEvents().Select(e => (Event: e, ZeroLengthOff: zeroLength && e.IsNoteOff)));
+        }
 
-    private static MidiTrack Finish(List<MidiEvent> events, long endTick)
+        return events;
+    }
+
+    private static MidiTrack Finish(List<(MidiEvent Event, bool ZeroLengthOff)> events, long endTick)
     {
         var ordered = events
-            .Select((e, i) => (Event: e, Index: i))
+            .Select((e, i) => (Event: e.Event, ZeroLengthOff: e.ZeroLengthOff, Index: i))
             .OrderBy(x => x.Event.Tick)
-            .ThenBy(x => Rank(x.Event))
+            .ThenBy(x => Rank(x.Event, x.ZeroLengthOff))
             .ThenBy(x => x.Index)
             .Select(x => x.Event)
             .ToList();
@@ -223,11 +235,12 @@ public sealed class SongModel
         return new MidiTrack(ordered);
     }
 
-    private static int Rank(MidiEvent ev)
+    private static int Rank(MidiEvent ev, bool zeroLengthOff)
     {
         if (ev.IsNoteOff)
         {
-            return 0;
+            // A zero-length note's off must follow its own on, so it ranks after note-ons at the same tick.
+            return zeroLengthOff ? 7 : 0;
         }
 
         return ev.Kind switch
