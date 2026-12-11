@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -227,9 +228,18 @@ public static class ReportFormatter
         _ => string.Create(CultureInfo.InvariantCulture, $"event 0x{ev.Status:X2} {Hex(ev.Data)}"),
     };
 
-    private static string Hex(byte[] data) => data.Length <= 32
-        ? Convert.ToHexString(data)
-        : Convert.ToHexString(data, 0, 32) + string.Create(CultureInfo.InvariantCulture, $"... ({data.Length} bytes)");
+    private static string Hex(byte[] data)
+    {
+        if (data.Length <= 32)
+        {
+            return Convert.ToHexString(data);
+        }
+
+        // The digest covers the whole payload so payloads that differ only past the truncation point stay distinguishable.
+        var digest = Convert.ToHexStringLower(SHA256.HashData(data).AsSpan(0, 4));
+        return Convert.ToHexString(data, 0, 32)
+            + string.Create(CultureInfo.InvariantCulture, $"... ({data.Length} bytes, sha256 {digest})");
+    }
 
     private static string FormatChange(ItemChange change, TempoMap left, TempoMap right, PositionStyle style)
     {
