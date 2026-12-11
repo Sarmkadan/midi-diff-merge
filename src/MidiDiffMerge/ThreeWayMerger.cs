@@ -136,24 +136,16 @@ public sealed class ThreeWayMerger
 
         b ??= TrackModel.Empty;
         var items = MergeItems(label, b.Items, o.Items, t.Items, conflicts);
-        IReadOnlyList<MidiEvent> others;
-        if (MidiDiff.OthersEqual(o.Others, b.Others))
+        var (others, otherConflicts) = OtherEventMerger.Merge(b.Others, o.Others, t.Others);
+        foreach (var c in otherConflicts)
         {
-            others = t.Others;
-        }
-        else if (MidiDiff.OthersEqual(t.Others, b.Others) || MidiDiff.OthersEqual(o.Others, t.Others))
-        {
-            others = o.Others;
-        }
-        else
-        {
-            others = o.Others;
-            conflicts.Add(new ConflictRegion(label, 0, Math.Max(o.EndTick, t.EndTick),
-                "meta, sysex or controller-curve events changed on both sides; keeping ours", [], [], []));
+            conflicts.Add(new ConflictRegion(label, c.StartTick, c.EndTick, c.Description, [], [], []));
         }
 
         var end = o.EndTick == b.EndTick ? t.EndTick : o.EndTick;
-        var name = string.Equals(o.Name, b.Name, StringComparison.Ordinal) ? t.Name : o.Name;
+        // The name is derived from the merged events so the model agrees with the bytes that SongModel.ToFile writes.
+        var nameEvent = others.FirstOrDefault(e => e.IsMeta(MidiEvent.MetaTrackName));
+        var name = nameEvent is null ? null : MidiText.Decode(nameEvent.Data);
         return new TrackModel(name, items, others, end);
     }
 
