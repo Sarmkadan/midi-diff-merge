@@ -27,6 +27,16 @@ public static class SmfWriter
             throw new InvalidOperationException("SMF format 0 requires exactly one track.");
         }
 
+        if (file.Tracks.Count > 0xFFFF)
+        {
+            throw new InvalidOperationException($"SMF allows at most 65535 tracks, but the file has {file.Tracks.Count}.");
+        }
+
+        if (file.Division is < 1 or > 0xFFFF)
+        {
+            throw new InvalidOperationException($"Division {file.Division} is outside 1..65535.");
+        }
+
         Span<byte> header = stackalloc byte[14];
         "MThd"u8.CopyTo(header);
         BinaryPrimitives.WriteUInt32BigEndian(header[4..], 6);
@@ -36,9 +46,9 @@ public static class SmfWriter
         stream.Write(header);
 
         Span<byte> chunk = stackalloc byte[8];
-        foreach (var track in file.Tracks)
+        for (var trackIndex = 0; trackIndex < file.Tracks.Count; trackIndex++)
         {
-            var body = EncodeTrack(track, useRunningStatus);
+            var body = EncodeTrack(file.Tracks[trackIndex], trackIndex, useRunningStatus);
             "MTrk"u8.CopyTo(chunk);
             BinaryPrimitives.WriteUInt32BigEndian(chunk[4..], (uint)body.Length);
             stream.Write(chunk);
@@ -46,7 +56,7 @@ public static class SmfWriter
         }
     }
 
-    private static byte[] EncodeTrack(MidiTrack track, bool useRunningStatus)
+    private static byte[] EncodeTrack(MidiTrack track, int trackIndex, bool useRunningStatus)
     {
         using var ms = new MemoryStream();
         long previous = 0;
@@ -59,16 +69,49 @@ public static class SmfWriter
                 throw new InvalidOperationException("Events found after end-of-track.");
             }
 
+            if (ev.Tick < 0)
+            {
+                throw new InvalidOperationException($"Track {trackIndex}, tick {ev.Tick}: tick must not be negative.");
+            }
+
             if (ev.Tick < previous)
             {
                 throw new InvalidOperationException($"Track events are not in tick order ({ev.Tick} after {previous}).");
             }
 
-            VariableLength.Write(ms, checked((int)(ev.Tick - previous)));
+            var delta = ev.Tick - previous;
+            if (delta > VariableLength.MaxValue)
+            {
+                throw new InvalidOperationException(
+                    $"Track {trackIndex}, tick {ev.Tick}: delta {delta} exceeds the variable-length limit {VariableLength.MaxValue}.");
+            }
+
+            VariableLength.Write(ms, (int)delta);
             previous = ev.Tick;
             switch (ev.Kind)
             {
                 case MidiEventKind.Channel:
+                    if (ev.Status is < 0x80 or > 0xEF)
+                    {
+                        throw new InvalidOperationException(
+                            $"Track {trackIndex}, tick {ev.Tick}: channel status 0x{ev.Status:X2} is outside 0x80..0xEF.");
+                    }
+
+                    if (ev.Data.Length != MidiEvent.DataLength(ev.Status))
+                    {
+                        throw new InvalidOperationException(
+                            $"Track {trackIndex}, tick {ev.Tick}: channel status 0x{ev.Status:X2} needs {MidiEvent.DataLength(ev.Status)} data byte(s), found {ev.Data.Length}.");
+                    }
+
+                    foreach (var b in ev.Data)
+                    {
+                        if (b > 0x7F)
+                        {
+                            throw new InvalidOperationException(
+                                $"Track {trackIndex}, tick {ev.Tick}: data byte 0x{b:X2} exceeds 0x7F.");
+                        }
+                    }
+
                     if (!useRunningStatus || ev.Status != running)
                     {
                         ms.WriteByte(ev.Status);
@@ -78,6 +121,12 @@ public static class SmfWriter
                     ms.Write(ev.Data);
                     break;
                 case MidiEventKind.Meta:
+                    if (ev.MetaType > 0x7F)
+                    {
+                        throw new InvalidOperationException(
+                            $"Track {trackIndex}, tick {ev.Tick}: meta type 0x{ev.MetaType:X2} exceeds 0x7F.");
+                    }
+
                     ms.WriteByte(0xFF);
                     ms.WriteByte(ev.MetaType);
                     VariableLength.Write(ms, ev.Data.Length);
@@ -86,6 +135,12 @@ public static class SmfWriter
                     ended = ev.MetaType == MidiEvent.MetaEndOfTrack;
                     break;
                 case MidiEventKind.Sysex:
+                    if (ev.Status is not (0xF0 or 0xF7))
+                    {
+                        throw new InvalidOperationException(
+                            $"Track {trackIndex}, tick {ev.Tick}: sysex status 0x{ev.Status:X2} must be 0xF0 or 0xF7.");
+                    }
+
                     ms.WriteByte(ev.Status);
                     VariableLength.Write(ms, ev.Data.Length);
                     ms.Write(ev.Data);
