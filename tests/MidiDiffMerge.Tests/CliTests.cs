@@ -126,6 +126,86 @@ public sealed class CliTests : IDisposable
     }
 
     [Fact]
+    public void TextConv_ValidFile_OutputUnchanged()
+    {
+        var a = Write("a.mid", Song(Track("Piano", N(0, 60))));
+
+        var (code, output, err) = Run(null, "textconv", a);
+
+        Assert.Equal(0, code);
+        Assert.Contains("[Piano]", output, StringComparison.Ordinal);
+        Assert.Contains("tempo 120 bpm", output, StringComparison.Ordinal);
+        Assert.Empty(err);
+    }
+
+    [Fact]
+    public void TextConv_InvalidFile_PrintsPlaceholderAndExitsZero()
+    {
+        var bad = Path.Combine(_dir, "bad.mid");
+        File.WriteAllBytes(bad, [1, 2, 3]);
+
+        var (code, output, err) = Run(null, "textconv", bad);
+
+        Assert.Equal(0, code);
+        Assert.StartsWith("unparseable MIDI file (3 bytes): ", output, StringComparison.Ordinal);
+        Assert.Contains("MThd", output, StringComparison.Ordinal);
+        var lines = output.Split('\n');
+        Assert.StartsWith("sha256 039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81", lines[1], StringComparison.Ordinal);
+        Assert.Contains("warning:", err, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TextConv_EmptyFile_PrintsPlaceholder()
+    {
+        var empty = Path.Combine(_dir, "empty.mid");
+        File.WriteAllBytes(empty, []);
+
+        var (code, output, _) = Run(null, "textconv", empty);
+
+        Assert.Equal(0, code);
+        Assert.StartsWith("unparseable MIDI file (0 bytes): ", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TextConv_TwoDifferentBrokenFiles_ProduceDifferentOutput()
+    {
+        var a = Path.Combine(_dir, "a.mid");
+        var b = Path.Combine(_dir, "b.mid");
+        File.WriteAllBytes(a, [1, 2, 3]);
+        File.WriteAllBytes(b, [1, 2, 4]);
+
+        var (_, outA, _) = Run(null, "textconv", a);
+        var (_, outB, _) = Run(null, "textconv", b);
+
+        Assert.NotEqual(outA, outB);
+    }
+
+    [Fact]
+    public void TextConv_TruncatedTrack_PrintsPlaceholder()
+    {
+        var valid = SmfWriter.ToBytes(Song(Track("Piano", N(0, 60))).ToFile());
+        var truncated = Path.Combine(_dir, "truncated.mid");
+        File.WriteAllBytes(truncated, valid[..^5]);
+
+        var (code, output, err) = Run(null, "textconv", truncated);
+
+        Assert.Equal(0, code);
+        Assert.StartsWith("unparseable MIDI file ", output, StringComparison.Ordinal);
+        Assert.Contains("warning:", err, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TextConv_MissingFile_StillExitsTwo()
+    {
+        var missing = Path.Combine(_dir, "missing.mid");
+
+        var (code, output, _) = Run(null, "textconv", missing);
+
+        Assert.Equal(2, code);
+        Assert.Empty(output);
+    }
+
+    [Fact]
     public void GitInstall_RegistersDriversAndWritesAttributesIdempotently()
     {
         var git = new FakeGit();

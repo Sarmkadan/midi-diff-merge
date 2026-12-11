@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 
 namespace MidiDiffMerge.Cli;
 
@@ -156,7 +157,20 @@ public static class CliApp
             return 2;
         }
 
-        stdout.Write(ReportFormatter.Dump(SongModel.Load(args[0])));
+        // git aborts the whole log/show/diff when a textconv exits non-zero, so an unparseable blob
+        // becomes a placeholder: its length and SHA-256 keep different broken contents distinct.
+        var bytes = File.ReadAllBytes(args[0]);
+        try
+        {
+            stdout.Write(ReportFormatter.Dump(SongModel.FromFile(SmfReader.Read(bytes))));
+        }
+        catch (MidiFormatException ex)
+        {
+            stderr.WriteLine($"warning: {args[0]}: {ex.Message}");
+            var hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
+            var length = bytes.Length.ToString(CultureInfo.InvariantCulture);
+            stdout.Write($"unparseable MIDI file ({length} bytes): {ex.Message}\nsha256 {hash}\n");
+        }
         return 0;
     }
 }
