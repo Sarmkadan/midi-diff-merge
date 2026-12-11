@@ -21,11 +21,12 @@ public enum TrackStatus
 
 /// <summary>
 /// Changes inside one aligned track pair. <see cref="OthersChanged"/> reports differences in
-/// non-modelled events (meta text, sysex, pitch bend and so on).
+/// non-modelled events (meta text, sysex, pitch bend and so on). <see cref="EndChanged"/> reports a move of the
+/// end-of-track marker, which changes the loop length without touching any item.
 /// </summary>
-public sealed record TrackDiff(string Label, TrackStatus Status, int? LeftIndex, int? RightIndex, IReadOnlyList<ItemChange> Changes, bool OthersChanged)
+public sealed record TrackDiff(string Label, TrackStatus Status, int? LeftIndex, int? RightIndex, IReadOnlyList<ItemChange> Changes, bool OthersChanged, bool EndChanged = false)
 {
-    public bool IsEmpty => Status == TrackStatus.Modified && Changes.Count == 0 && !OthersChanged;
+    public bool IsEmpty => Status == TrackStatus.Modified && Changes.Count == 0 && !OthersChanged && !EndChanged;
 }
 
 public sealed record SongDiff(SongModel Left, SongModel Right, TrackDiff TempoMap, IReadOnlyList<TrackDiff> Tracks)
@@ -57,7 +58,8 @@ public static class MidiDiff
             var status = l is null ? TrackStatus.Added : r is null ? TrackStatus.Removed : TrackStatus.Modified;
             var changes = DiffItems(l?.Items ?? [], r?.Items ?? [], options);
             var others = !OthersEqual(l?.Others ?? [], r?.Others ?? []);
-            tracks.Add(new TrackDiff(label, status, pair.Left, pair.Right, changes, others));
+            var endChanged = status == TrackStatus.Modified && EndGap(l!) != EndGap(r!);
+            tracks.Add(new TrackDiff(label, status, pair.Left, pair.Right, changes, others, endChanged));
         }
 
         return new SongDiff(left, right, tempo, tracks);
@@ -92,5 +94,11 @@ public static class MidiDiff
         a.Count == b.Count && a.Zip(b).All(p => p.First.ContentEquals(p.Second));
 
     public static bool TrackUnchanged(TrackModel a, TrackModel b, DiffOptions options) =>
-        DiffItems(a.Items, b.Items, options).Count == 0 && OthersEqual(a.Others, b.Others);
+        DiffItems(a.Items, b.Items, options).Count == 0 && OthersEqual(a.Others, b.Others) && EndGap(a) == EndGap(b);
+
+    /// <summary>
+    /// How far the end-of-track marker sits past the last item. Editing an item also moves the marker when it was the
+    /// last event, so only this gap shows a marker that was moved by itself.
+    /// </summary>
+    private static long EndGap(TrackModel track) => track.EndTick - track.Items.Select(i => i.EndTick).DefaultIfEmpty(0).Max();
 }

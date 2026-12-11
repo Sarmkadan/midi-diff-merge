@@ -92,6 +92,17 @@ public static class ReportFormatter
             {
                 sb.Append("  meta/sysex/other channel events differ\n");
             }
+
+            if (track.EndChanged)
+            {
+                var leftEnd = diff.Left.Tracks[track.LeftIndex!.Value].EndTick;
+                var rightEnd = diff.Right.Tracks[track.RightIndex!.Value].EndTick;
+                sb.Append("  track end ")
+                    .Append(diff.Left.TempoMap.FormatPosition(leftEnd))
+                    .Append(" -> ")
+                    .Append(diff.Right.TempoMap.FormatPosition(rightEnd))
+                    .Append('\n');
+            }
         }
 
         return sb.ToString();
@@ -122,6 +133,7 @@ public static class ReportFormatter
                 ["track"] = track.Label,
                 ["status"] = track.Status.ToString().ToLowerInvariant(),
                 ["othersChanged"] = track.OthersChanged,
+                ["endChanged"] = track.EndChanged,
                 ["changes"] = changes,
             });
         }
