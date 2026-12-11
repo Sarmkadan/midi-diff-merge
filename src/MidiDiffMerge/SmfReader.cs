@@ -18,7 +18,7 @@ public static class SmfReader
 
     /// <summary>
     /// Reads a file, rejecting it before its body is loaded when it is larger than <paramref name="maxBytes"/>
-    /// or does not start with an MThd chunk.
+    /// or does not start with an MThd chunk or a RIFF container.
     /// </summary>
     /// <exception cref="ArgumentNullException"><paramref name="path"/> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxBytes"/> is smaller than 14, the minimum header size.</exception>
@@ -42,7 +42,7 @@ public static class SmfReader
 
         var data = new byte[length];
         fs.ReadExactly(data.AsSpan(0, 4));
-        if (!data.AsSpan(0, 4).SequenceEqual("MThd"u8))
+        if (!data.AsSpan(0, 4).SequenceEqual("MThd"u8) && !data.AsSpan(0, 4).SequenceEqual("RIFF"u8))
         {
             throw new MidiFormatException("Missing MThd header chunk.");
         }
@@ -94,7 +94,54 @@ public static class SmfReader
     private static MidiFormatException LimitExceeded(long length, long maxBytes) =>
         new(FormattableString.Invariant($"File is {length} bytes, larger than the {maxBytes} byte limit for MIDI files."));
 
+    /// <summary>
+    /// Parses SMF bytes. A RIFF container with form type RMID is unwrapped first and its "data" chunk is parsed as SMF.
+    /// </summary>
+    /// <exception cref="MidiFormatException">The data is not a valid SMF file or a valid RMID container.</exception>
     public static MidiFile Read(ReadOnlySpan<byte> data)
+    {
+        if (data.Length >= 4 && data[..4].SequenceEqual("RIFF"u8))
+        {
+            data = UnwrapRmid(data);
+        }
+
+        return ReadSmf(data);
+    }
+
+    /// <summary>
+    /// Returns the payload of the RMID "data" chunk. Other sub-chunks are skipped; chunk sizes are checked against the input.
+    /// </summary>
+    private static ReadOnlySpan<byte> UnwrapRmid(ReadOnlySpan<byte> data)
+    {
+        if (data.Length < 12 || !data[8..12].SequenceEqual("RMID"u8))
+        {
+            throw new MidiFormatException("RIFF container is not an RMID file.");
+        }
+
+        var pos = 12;
+        while (pos + 8 <= data.Length)
+        {
+            var id = data.Slice(pos, 4);
+            var size = BinaryPrimitives.ReadUInt32LittleEndian(data[(pos + 4)..]);
+            pos += 8;
+            if (size > (uint)(data.Length - pos))
+            {
+                throw new MidiFormatException("RIFF chunk length exceeds file size.");
+            }
+
+            if (id.SequenceEqual("data"u8))
+            {
+                return data.Slice(pos, (int)size);
+            }
+
+            // RIFF chunks are word-aligned: an odd-sized chunk is followed by one pad byte.
+            pos += (int)size + (int)(size & 1);
+        }
+
+        throw new MidiFormatException("RMID file has no data chunk.");
+    }
+
+    private static MidiFile ReadSmf(ReadOnlySpan<byte> data)
     {
         var pos = 0;
         if (data.Length < 14 || !data[..4].SequenceEqual("MThd"u8))
@@ -102,7 +149,7 @@ public static class SmfReader
             throw new MidiFormatException("Missing MThd header chunk.");
         }
 
-        var headerLength = (int)BinaryPrimitives.ReadUInt32BigEndian(data[4..]);
+        long headerLength = BinaryPrimitives.ReadUInt32BigEndian(data[4..]);
         if (headerLength < 6 || 8 + headerLength > data.Length)
         {
             throw new MidiFormatException("Invalid MThd chunk length.");
@@ -121,24 +168,24 @@ public static class SmfReader
             throw new MidiFormatException("Division must not be zero.");
         }
 
-        pos = 8 + headerLength;
+        pos = (int)(8 + headerLength);
         var tracks = new List<MidiTrack>();
         while (pos + 8 <= data.Length && tracks.Count < trackCount)
         {
             var id = data.Slice(pos, 4);
-            var length = (int)BinaryPrimitives.ReadUInt32BigEndian(data[(pos + 4)..]);
+            var length = BinaryPrimitives.ReadUInt32BigEndian(data[(pos + 4)..]);
             pos += 8;
-            if (length < 0 || pos + length > data.Length)
+            if (length > (uint)(data.Length - pos))
             {
                 throw new MidiFormatException("Chunk length exceeds file size.");
             }
 
             if (id.SequenceEqual("MTrk"u8))
             {
-                tracks.Add(ReadTrack(data.Slice(pos, length)));
+                tracks.Add(ReadTrack(data.Slice(pos, (int)length)));
             }
 
-            pos += length;
+            pos += (int)length;
         }
 
         if (tracks.Count != trackCount)
@@ -235,7 +282,7 @@ public static class SmfReader
 
     private static byte[] Take(ReadOnlySpan<byte> data, ref int pos, int length)
     {
-        if (length < 0 || pos + length > data.Length)
+        if (length < 0 || length > data.Length - pos)
         {
             throw new MidiFormatException("Event length exceeds track size.");
         }
