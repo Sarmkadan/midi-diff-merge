@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Reflection;
 using System.Security.Cryptography;
 
 namespace MidiDiffMerge.Cli;
@@ -23,6 +24,7 @@ public static class CliApp
           --onset-tolerance <t>     ticks two onsets may differ and still match
           --duration-tolerance <t>  ticks a length may differ without a change
           --velocity-tolerance <v>  velocity difference ignored
+          --version                 print the version and exit
         """;
 
     public static int Run(string[] args, TextWriter stdout, TextWriter stderr, IGitRunner git)
@@ -32,10 +34,22 @@ public static class CliApp
         ArgumentNullException.ThrowIfNull(stderr);
         try
         {
-            if (args.Length == 0 || args[0] is "-h" or "--help")
+            if (args.Length == 0)
+            {
+                stderr.WriteLine(Usage);
+                return 2;
+            }
+
+            if (HasHelpFlag(args))
             {
                 stdout.WriteLine(Usage);
-                return args.Length == 0 ? 2 : 0;
+                return 0;
+            }
+
+            if (args[0] is "--version" or "-V")
+            {
+                stdout.WriteLine("mididiff " + ToolVersion());
+                return 0;
             }
 
             return args[0] switch
@@ -51,6 +65,54 @@ public static class CliApp
             stderr.WriteLine("error: " + ex.Message);
             return 2;
         }
+        catch (Exception ex)
+        {
+            // Anything else would abort the host (exit 134 / 0xE0434352), which git reads as a crashed driver.
+            stderr.WriteLine($"internal error: {ex.GetType().Name}: {ex.Message}");
+            if (Environment.GetEnvironmentVariable("MIDIDIFF_DEBUG") == "1")
+            {
+                stderr.WriteLine(ex.StackTrace);
+            }
+
+            return 2;
+        }
+    }
+
+    /// <summary>
+    /// True when <c>-h</c> or <c>--help</c> appears anywhere before a literal <c>--</c> terminator.
+    /// </summary>
+    private static bool HasHelpFlag(string[] args)
+    {
+        foreach (var arg in args)
+        {
+            if (arg == "--")
+            {
+                return false;
+            }
+
+            if (arg is "-h" or "--help")
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// The assembly's informational version without build metadata (the part from '+' onwards), e.g. "0.1.0".
+    /// </summary>
+    private static string ToolVersion()
+    {
+        var assembly = typeof(CliApp).Assembly;
+        var informational = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        if (!string.IsNullOrWhiteSpace(informational))
+        {
+            var plus = informational.IndexOf('+', StringComparison.Ordinal);
+            return plus >= 0 ? informational[..plus] : informational;
+        }
+
+        return assembly.GetName().Version?.ToString(3) ?? "0.0.0";
     }
 
     private static int Diff(string[] args, TextWriter stdout, TextWriter stderr)

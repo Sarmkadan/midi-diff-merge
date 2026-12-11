@@ -206,6 +206,70 @@ public sealed class CliTests : IDisposable
     }
 
     [Fact]
+    public void Version_PrintsNameAndSemanticVersion()
+    {
+        var (code, output, _) = Run(null, "--version");
+
+        Assert.Equal(0, code);
+        Assert.Matches(@"^mididiff \d+\.\d+\.\d+", output);
+        Assert.DoesNotContain('+', output);
+    }
+
+    [Fact]
+    public void Help_AfterSubcommand_PrintsUsageAndExitsZero()
+    {
+        var (code, output, _) = Run(null, "merge", "--help");
+
+        Assert.Equal(0, code);
+        Assert.Contains("usage:", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Help_AfterFileArgument_PrintsUsage()
+    {
+        var (code, output, _) = Run(null, "a.mid", "-h");
+
+        Assert.Equal(0, code);
+        Assert.Contains("usage:", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void NoArguments_PrintsUsageToStderrAndExitsTwo()
+    {
+        var (code, output, error) = Run(null);
+
+        Assert.Equal(2, code);
+        Assert.Empty(output);
+        Assert.Contains("usage:", error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void UnexpectedException_IsReportedAsInternalErrorWithExitTwo()
+    {
+        var path = Write("a.mid", Song(Track("Piano", N(0, 60))));
+        using var stdout = new ThrowingWriter();
+        using var stderr = new StringWriter();
+
+        var code = CliApp.Run(["textconv", path], stdout, stderr, new FakeGit());
+
+        Assert.Equal(2, code);
+        Assert.Contains("internal error: NotSupportedException", stderr.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void KnownError_StillUsesErrorPrefix()
+    {
+        var a = Write("a.mid", Song(Track("Piano", N(0, 60))));
+        var b = Path.Combine(_dir, "garbage.mid");
+        File.WriteAllText(b, "not a midi file");
+
+        var (code, _, error) = Run(null, a, b);
+
+        Assert.Equal(2, code);
+        Assert.StartsWith("error: ", error, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void GitInstall_RegistersDriversAndWritesAttributesIdempotently()
     {
         var git = new FakeGit();
@@ -292,6 +356,15 @@ public sealed class CliTests : IDisposable
 
         Assert.Equal(2, code);
         Assert.Contains("unknown option -q", err, StringComparison.Ordinal);
+    }
+
+    private sealed class ThrowingWriter : TextWriter
+    {
+        public override System.Text.Encoding Encoding => System.Text.Encoding.UTF8;
+
+        public override void Write(char value) => throw new NotSupportedException("stdout is closed");
+
+        public override void Write(string? value) => throw new NotSupportedException("stdout is closed");
     }
 
     private sealed class FakeGit : IGitRunner
