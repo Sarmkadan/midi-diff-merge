@@ -209,6 +209,45 @@ public sealed class SongModel
         return new MidiFile(targetFormat, Division, tracks);
     }
 
+    /// <summary>
+    /// Copy of this song on another ticks-per-quarter grid. Ticks are scaled by the ratio of the two resolutions,
+    /// rounded half up; note durations are the difference of scaled end and start ticks, so notes that touched
+    /// before the rescale still touch after it. Returns this instance when the resolution is unchanged.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="ticksPerQuarter"/> is outside 1 to 32767.</exception>
+    /// <exception cref="InvalidOperationException">This song has an SMPTE division, which has no quarter-note grid.</exception>
+    public SongModel Rescale(int ticksPerQuarter)
+    {
+        if (ticksPerQuarter < 1 || ticksPerQuarter > 0x7FFF)
+        {
+            throw new ArgumentOutOfRangeException(nameof(ticksPerQuarter), ticksPerQuarter, "Ticks per quarter must be between 1 and 32767.");
+        }
+
+        if (Smpte is not null)
+        {
+            throw new InvalidOperationException($"Cannot rescale SMPTE division 0x{Division:X4}; it has no ticks-per-quarter grid.");
+        }
+
+        if (ticksPerQuarter == Division)
+        {
+            return this;
+        }
+
+        long from = Division;
+        long to = ticksPerQuarter;
+        long Scale(long t) => (t * to + from / 2) / from;
+
+        MidiItem ScaleItem(MidiItem item) =>
+            item with { Tick = Scale(item.Tick), Duration = Scale(item.EndTick) - Scale(item.Tick) };
+
+        var tracks = Tracks.Select(t => new TrackModel(
+            t.Name,
+            t.Items.Select(ScaleItem),
+            t.Others.Select(e => e with { Tick = Scale(e.Tick) }),
+            Scale(t.EndTick)));
+        return new SongModel(Format, ticksPerQuarter, Conductor.Select(ScaleItem), tracks);
+    }
+
     private static TrackModel BuildTrack(IEnumerable<MidiEvent> events, List<MidiItem> conductor, long end)
     {
         var list = events.ToList();

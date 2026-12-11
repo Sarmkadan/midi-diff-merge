@@ -63,11 +63,52 @@ public static class CliApp
 
         var left = SongModel.Load(parsed.Files[0]);
         var right = SongModel.Load(parsed.Files[1]);
-        var diff = MidiDiff.Compare(left, right, parsed.Options(left.TicksPerQuarter));
-        stdout.Write(parsed.Json
-            ? ReportFormatter.FormatJson(diff, parsed.Positions) + "\n"
-            : ReportFormatter.FormatText(diff, parsed.Files[0], parsed.Files[1], parsed.Positions));
-        return diff.IsEmpty ? 0 : 1;
+        if (left.Smpte is not null || right.Smpte is not null || left.Division == right.Division)
+        {
+            var same = MidiDiff.Compare(left, right, parsed.Options(left.TicksPerQuarter));
+            stdout.Write(parsed.Json
+                ? ReportFormatter.FormatJson(same, parsed.Positions) + "\n"
+                : ReportFormatter.FormatText(same, parsed.Files[0], parsed.Files[1], parsed.Positions));
+            return same.IsEmpty ? 0 : 1;
+        }
+
+        // Different resolutions describe the same music at different tick numbers, so compare on one grid.
+        // The files are still not byte-identical in their headers, so the result is never exit 0.
+        var common = CommonDivision(left.Division, right.Division);
+        var tolerances = parsed.OnsetTolerance != 0 || parsed.DurationTolerance != 0;
+        stderr.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"note: divisions differ ({left.Division} vs {right.Division}); compared at {common} ticks per quarter{(tolerances ? "; tolerances are in ticks at that resolution" : "")}"));
+        var rescaled = MidiDiff.Compare(left.Rescale(common), right.Rescale(common), parsed.Options(common));
+        if (parsed.Json)
+        {
+            stdout.Write(ReportFormatter.FormatJson(rescaled, parsed.Positions) + "\n");
+        }
+        else
+        {
+            stdout.Write(ReportFormatter.FormatText(rescaled, parsed.Files[0], parsed.Files[1], parsed.Positions));
+            if (rescaled.IsEmpty)
+            {
+                stdout.Write(string.Create(CultureInfo.InvariantCulture, $"header: division {left.Division} -> {right.Division}\n"));
+            }
+        }
+
+        return 1;
+    }
+
+    /// <summary>
+    /// Least common multiple of two PPQ resolutions when it fits the 15-bit division field, otherwise the larger one.
+    /// </summary>
+    private static int CommonDivision(int a, int b)
+    {
+        long x = a;
+        long y = b;
+        while (y != 0)
+        {
+            (x, y) = (y, x % y);
+        }
+
+        var lcm = (long)a / x * b;
+        return lcm <= 0x7FFF ? (int)lcm : Math.Max(a, b);
     }
 
     private static int Merge(string[] args, TextWriter stdout, TextWriter stderr)

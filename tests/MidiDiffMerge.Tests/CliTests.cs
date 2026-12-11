@@ -159,6 +159,49 @@ public sealed class CliTests : IDisposable
         Assert.Contains("SMPTE", ex.Message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void Diff_SameMusicDifferentDivision_ReportsOnlyHeader()
+    {
+        var a = Write("a.mid", Song(Track("Piano", N(0, 60), N(480, 62))));
+        var b = Write("b.mid", new SongModel(1, 960, [MidiItem.Tempo(0, 500_000), MidiItem.TimeSignature(0, 4, 2)],
+            [Track("Piano", N(0, 60, 960), N(960, 62, 960))]));
+
+        var (code, output, err) = Run(null, a, b);
+
+        Assert.Equal(1, code);
+        Assert.DoesNotContain("\n+ ", "\n" + output, StringComparison.Ordinal);
+        Assert.DoesNotContain("\n- ", "\n" + output, StringComparison.Ordinal);
+        Assert.Contains("division 480 -> 960", output, StringComparison.Ordinal);
+        Assert.Contains("compared at 960", err, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Diff_DifferentDivision_RealChangeIsReportedOnce()
+    {
+        var a = Write("a.mid", Song(Track("Piano", N(0, 60), N(480, 62))));
+        var b = Write("b.mid", new SongModel(1, 960, [MidiItem.Tempo(0, 500_000), MidiItem.TimeSignature(0, 4, 2)],
+            [Track("Piano", N(0, 60, 960, velocity: 90), N(960, 62, 960))]));
+
+        var (code, output, _) = Run(null, a, b);
+
+        Assert.Equal(1, code);
+        Assert.Single(output.Split('\n'), l => l.StartsWith("~ ", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Diff_Divisions480And96_UseLcm480()
+    {
+        var a = Write("a.mid", Song(Track("Piano", N(0, 60), N(480, 62))));
+        var b = Write("b.mid", new SongModel(1, 96, [MidiItem.Tempo(0, 500_000), MidiItem.TimeSignature(0, 4, 2)],
+            [Track("Piano", N(0, 60, 96), N(96, 62, 96))]));
+
+        var (code, output, err) = Run(null, a, b);
+
+        Assert.Equal(1, code);
+        Assert.Contains("compared at 480", err, StringComparison.Ordinal);
+        Assert.Contains("division 480 -> 96", output, StringComparison.Ordinal);
+    }
+
     private sealed class FakeGit : IGitRunner
     {
         public List<IReadOnlyList<string>> Calls { get; } = [];
