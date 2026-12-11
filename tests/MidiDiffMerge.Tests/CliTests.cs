@@ -202,6 +202,18 @@ public sealed class CliTests : IDisposable
         Assert.Contains("division 480 -> 96", output, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void Diff_UnknownShortOption_ExitsTwoWithMessage()
+    {
+        var a = Write("a.mid", Song(Track("Piano", N(0, 60))));
+        var b = Write("b.mid", Song(Track("Piano", N(0, 60))));
+
+        var (code, _, err) = Run(null, "-q", a, b);
+
+        Assert.Equal(2, code);
+        Assert.Contains("unknown option -q", err, StringComparison.Ordinal);
+    }
+
     private sealed class FakeGit : IGitRunner
     {
         public List<IReadOnlyList<string>> Calls { get; } = [];

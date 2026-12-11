@@ -28,44 +28,68 @@ public sealed class ParsedArgs
     public static ParsedArgs Parse(IReadOnlyList<string> args)
     {
         var result = new ParsedArgs();
+        var endOfOptions = false;
         for (var i = 0; i < args.Count; i++)
         {
             var arg = args[i];
-            switch (arg)
+            if (endOfOptions || !IsOption(arg))
+            {
+                result.Files.Add(arg);
+                continue;
+            }
+
+            if (arg == "--")
+            {
+                endOfOptions = true;
+                continue;
+            }
+
+            var name = arg;
+            string? inline = null;
+            if (arg.StartsWith("--", StringComparison.Ordinal))
+            {
+                var equals = arg.IndexOf('=', StringComparison.Ordinal);
+                if (equals >= 0)
+                {
+                    name = arg[..equals];
+                    inline = arg[(equals + 1)..];
+                }
+            }
+
+            switch (name)
             {
                 case "--json":
+                    if (inline != null)
+                    {
+                        throw new ArgumentException("option --json takes no value");
+                    }
+
                     result.Json = true;
                     break;
                 case "-o":
                 case "--output":
-                    result.Output = Value(args, ref i);
+                    result.Output = Once(result.Output, name, Value(args, ref i, name, inline));
                     break;
                 case "--report":
-                    result.Report = Value(args, ref i);
+                    result.Report = Once(result.Report, name, Value(args, ref i, name, inline));
                     break;
                 case "--quantize":
-                    result.Quantize = Value(args, ref i);
+                    result.Quantize = Once(result.Quantize, name, Value(args, ref i, name, inline));
                     break;
                 case "--positions":
-                    result.Positions = ParsePositions(Value(args, ref i));
+                    result.Positions = ParsePositions(Value(args, ref i, name, inline));
                     break;
                 case "--onset-tolerance":
-                    result.OnsetTolerance = Number(args, ref i);
+                    result.OnsetTolerance = Number(args, ref i, name, inline, int.MaxValue);
                     break;
                 case "--duration-tolerance":
-                    result.DurationTolerance = Number(args, ref i);
+                    result.DurationTolerance = Number(args, ref i, name, inline, int.MaxValue);
                     break;
                 case "--velocity-tolerance":
-                    result.VelocityTolerance = (int)Number(args, ref i);
+                    result.VelocityTolerance = Velocity(args, ref i, name, inline);
                     break;
                 default:
-                    if (arg.StartsWith("--", StringComparison.Ordinal))
-                    {
-                        throw new ArgumentException($"unknown option {arg}");
-                    }
-
-                    result.Files.Add(arg);
-                    break;
+                    throw new ArgumentException($"unknown option {arg}");
             }
         }
 
@@ -119,25 +143,62 @@ public sealed class ParsedArgs
         _ => throw new ArgumentException($"invalid positions value '{text}'; use bars or seconds"),
     };
 
-    private static string Value(IReadOnlyList<string> args, ref int i)
+    private static bool IsOption(string arg) => arg.Length > 1 && arg[0] == '-';
+
+    private static string Once(string? current, string name, string value)
     {
-        if (i + 1 >= args.Count)
+        if (current != null)
         {
-            throw new ArgumentException($"option {args[i]} needs a value");
+            throw new ArgumentException($"option {name} given more than once");
+        }
+
+        return value;
+    }
+
+    private static string Value(IReadOnlyList<string> args, ref int i, string name, string? inline)
+    {
+        if (inline != null)
+        {
+            if (inline.Length == 0)
+            {
+                throw new ArgumentException($"option {name} needs a value");
+            }
+
+            return inline;
+        }
+
+        if (i + 1 >= args.Count || IsOption(args[i + 1]))
+        {
+            throw new ArgumentException($"option {name} needs a value");
         }
 
         return args[++i];
     }
 
-    private static long Number(IReadOnlyList<string> args, ref int i)
+    private static long Number(IReadOnlyList<string> args, ref int i, string name, string? inline, long max)
     {
-        var name = args[i];
-        var text = Value(args, ref i);
+        var text = Value(args, ref i, name, inline);
         if (!long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var value))
         {
             throw new ArgumentException($"option {name} needs a non-negative integer");
         }
 
+        if (value > max)
+        {
+            throw new ArgumentException($"option {name} is too large");
+        }
+
         return value;
+    }
+
+    private static int Velocity(IReadOnlyList<string> args, ref int i, string name, string? inline)
+    {
+        var value = Number(args, ref i, name, inline, long.MaxValue);
+        if (value > 127)
+        {
+            throw new ArgumentException($"option {name} must be between 0 and 127");
+        }
+
+        return (int)value;
     }
 }
