@@ -49,7 +49,7 @@ public sealed class MidiTrack
         get
         {
             var ev = Events.FirstOrDefault(e => e.IsMeta(MidiEvent.MetaTrackName));
-            return ev is null ? null : System.Text.Encoding.Latin1.GetString(ev.Data);
+            return ev is null ? null : MidiText.Decode(ev.Data);
         }
     }
 }

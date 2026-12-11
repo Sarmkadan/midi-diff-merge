@@ -195,7 +195,7 @@ public sealed class SongModel
             {
                 if (name is null && ev.IsMeta(MidiEvent.MetaTrackName))
                 {
-                    name = System.Text.Encoding.Latin1.GetString(ev.Data);
+                    name = MidiText.Decode(ev.Data);
                 }
 
                 others.Add(ev);

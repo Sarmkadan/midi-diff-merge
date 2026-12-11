@@ -59,7 +59,7 @@ public sealed record MidiEvent(long Tick, MidiEventKind Kind, byte Status, byte 
 
     public static MidiEvent Meta(long tick, byte type, byte[] data) => new(tick, MidiEventKind.Meta, 0xFF, type, data);
 
-    public static MidiEvent TrackName(long tick, string name) => Meta(tick, MetaTrackName, System.Text.Encoding.Latin1.GetBytes(name));
+    public static MidiEvent TrackName(long tick, string name) => Meta(tick, MetaTrackName, MidiText.Encode(name));
 
     public static MidiEvent EndOfTrack(long tick) => Meta(tick, MetaEndOfTrack, []);
 
