@@ -15,8 +15,47 @@ public static class SmfWriter
         return ms.ToArray();
     }
 
-    public static void WriteFile(MidiFile file, string path, bool useRunningStatus = true) =>
-        File.WriteAllBytes(path, ToBytes(file, useRunningStatus));
+    public static void WriteFile(MidiFile file, string path, bool useRunningStatus = true)
+    {
+        ArgumentNullException.ThrowIfNull(file);
+        ArgumentException.ThrowIfNullOrEmpty(path);
+
+        var bytes = ToBytes(file, useRunningStatus);
+        var fullPath = Path.GetFullPath(path);
+        var directory = Path.GetDirectoryName(fullPath)!;
+        var suffix = Guid.NewGuid().ToString("N")[..8];
+        var tempPath = Path.Combine(directory, $"{Path.GetFileName(fullPath)}.{suffix}.tmp");
+        var moved = false;
+        try
+        {
+            using (var stream = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                stream.Write(bytes);
+                stream.Flush(flushToDisk: true);
+            }
+
+            File.Move(tempPath, fullPath, overwrite: true);
+            moved = true;
+        }
+        finally
+        {
+            if (!moved)
+            {
+                try
+                {
+                    File.Delete(tempPath);
+                }
+                catch (IOException)
+                {
+                    // Keep the original exception; the temporary file is left behind.
+                }
+                catch (UnauthorizedAccessException)
+                {
+                    // Keep the original exception; the temporary file is left behind.
+                }
+            }
+        }
+    }
 
     public static void Write(MidiFile file, Stream stream, bool useRunningStatus = true)
     {
