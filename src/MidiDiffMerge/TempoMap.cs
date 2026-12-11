@@ -30,8 +30,13 @@ public sealed class TempoMap
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(ticksPerQuarter);
 
         TicksPerQuarter = ticksPerQuarter;
-        Tempos = Normalise(tempos ?? [], t => t.Tick, new TempoChange(0, 500_000));
-        TimeSignatures = Normalise(signatures ?? [], s => s.Tick, new TimeSignatureChange(0, 4, 4));
+        List<TempoChange> tempoList = tempos?.ToList() ?? [];
+        List<TimeSignatureChange> signatureList = signatures?.ToList() ?? [];
+        var validTempos = tempoList.Where(t => t.MicrosecondsPerQuarter >= 1).ToList();
+        var validSignatures = signatureList.Where(s => s.Numerator >= 1 && s.Denominator >= 1).ToList();
+        IgnoredEventCount = (tempoList.Count - validTempos.Count) + (signatureList.Count - validSignatures.Count);
+        Tempos = Normalise(validTempos, t => t.Tick, new TempoChange(0, 500_000));
+        TimeSignatures = Normalise(validSignatures, s => s.Tick, new TimeSignatureChange(0, 4, 4));
     }
 
     /// <summary>
@@ -61,13 +66,27 @@ public sealed class TempoMap
 
     public IReadOnlyList<TimeSignatureChange> TimeSignatures { get; }
 
+    /// <summary>
+    /// Number of tempo and time-signature entries the constructor dropped for non-positive values
+    /// (tempo below 1 µs/quarter, numerator or denominator below 1). Includes file time signatures whose denominator
+    /// power is above 7. Zero in absolute-time mode.
+    /// </summary>
+    public int IgnoredEventCount { get; }
+
     public static TempoMap FromItems(int ticksPerQuarter, IEnumerable<MidiItem> items)
     {
         var list = items.ToList();
         return new TempoMap(
             ticksPerQuarter,
             list.Where(i => i.Kind == ItemKind.Tempo).Select(i => new TempoChange(i.Tick, i.Value)),
-            list.Where(i => i.Kind == ItemKind.TimeSignature).Select(i => new TimeSignatureChange(i.Tick, i.Numerator, i.Denominator)));
+            list.Where(i => i.Kind == ItemKind.TimeSignature).Select(i => new TimeSignatureChange(i.Tick, i.Numerator, DenominatorOf(i))));
+    }
+
+    // Powers above 7 (denominator above 128) are not sane and overflow int. Mapping them to 0 lets the constructor drop and count them.
+    private static int DenominatorOf(MidiItem item)
+    {
+        var power = (item.Value >> 16) & 0xFF;
+        return power > 7 ? 0 : item.Denominator;
     }
 
     public double ToSeconds(long tick)

@@ -52,4 +52,59 @@ public class TempoMapTests
         Assert.True(aligned.StartsOnBarline(1));
         Assert.False(midBar.StartsOnBarline(1));
     }
+
+    [Fact]
+    public void Constructor_ZeroNumerator_IsIgnoredAndFallsBackToFourFour()
+    {
+        var map = new TempoMap(480, null, [new TimeSignatureChange(0, 0, 4)]);
+
+        Assert.Equal("2:1", map.FormatPosition(1920));
+        Assert.Equal(1, map.IgnoredEventCount);
+    }
+
+    [Fact]
+    public void Constructor_ZeroDenominator_DoesNotThrow()
+    {
+        var map = new TempoMap(480, null, [new TimeSignatureChange(0, 4, 0)]);
+
+        Assert.Equal(480, map.TicksPerBeat(0));
+    }
+
+    [Fact]
+    public void Constructor_InvalidSignatureMidSong_KeepsPrevious()
+    {
+        var map = new TempoMap(480, null, [new TimeSignatureChange(0, 3, 4), new TimeSignatureChange(1440, 0, 4)]);
+
+        Assert.Equal("3:1", map.FormatPosition(2880));
+        Assert.Equal(1, map.IgnoredEventCount);
+    }
+
+    [Fact]
+    public void FromItems_DenominatorPowerOutOfRange_IsIgnored()
+    {
+        var map = TempoMap.FromItems(480, [MidiItem.TimeSignature(0, 4, 31)]);
+
+        Assert.Equal(4, map.TimeSignatures[0].Numerator);
+        Assert.Equal(4, map.TimeSignatures[0].Denominator);
+        Assert.Equal(1, map.IgnoredEventCount);
+    }
+
+    [Fact]
+    public void Constructor_ZeroTempo_IsIgnored()
+    {
+        var map = new TempoMap(480, [new TempoChange(0, 0)]);
+
+        Assert.Equal(0.5, map.ToSeconds(480), 6);
+        Assert.Equal(1, map.IgnoredEventCount);
+    }
+
+    [Fact]
+    public void Dump_FileWithZeroNumerator_DoesNotThrow()
+    {
+        var song = SongBuilder.Song([MidiItem.TimeSignature(0, 0, 2)], SongBuilder.Track("notes", SongBuilder.N(0, 60)));
+
+        var text = ReportFormatter.Dump(song);
+
+        Assert.Contains("1:1", text, StringComparison.Ordinal);
+    }
 }
