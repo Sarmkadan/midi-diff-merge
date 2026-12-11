@@ -93,6 +93,16 @@ public sealed record MidiItem(ItemKind Kind, long Tick, int Channel, int Key, in
             c = a.Key.CompareTo(b.Key);
         }
 
+        if (c == 0)
+        {
+            c = a.Duration.CompareTo(b.Duration);
+        }
+
+        if (c == 0)
+        {
+            c = a.Value.CompareTo(b.Value);
+        }
+
         return c;
     }
 }
