@@ -39,7 +39,7 @@ public sealed class TrackModel
     {
         if (!string.IsNullOrEmpty(Name))
         {
-            return Name;
+            return MakeVisible(Name);
         }
 
         var channel = PrimaryChannel;
@@ -49,6 +49,52 @@ public sealed class TrackModel
     }
 
     public static TrackModel Empty { get; } = new(null, []);
+
+    /// <summary>
+    /// Replaces control and line-breaking or bidirectional characters with <c>\uXXXX</c> so a name from an
+    /// untrusted file cannot emit terminal sequences or break the one-line-per-item output. Returns the input
+    /// itself when nothing needs escaping.
+    /// </summary>
+    private static string MakeVisible(string text)
+    {
+        var first = -1;
+        for (var i = 0; i < text.Length; i++)
+        {
+            if (NeedsEscape(text[i]))
+            {
+                first = i;
+                break;
+            }
+        }
+
+        if (first < 0)
+        {
+            return text;
+        }
+
+        var sb = new System.Text.StringBuilder(text.Length + 16);
+        sb.Append(text, 0, first);
+        for (var i = first; i < text.Length; i++)
+        {
+            var c = text[i];
+            if (NeedsEscape(c))
+            {
+                sb.Append("\\u").Append(((int)c).ToString("X4", System.Globalization.CultureInfo.InvariantCulture));
+            }
+            else
+            {
+                sb.Append(c);
+            }
+        }
+
+        return sb.ToString();
+    }
+
+    private static bool NeedsEscape(char c) =>
+        char.IsControl(c)
+        || c is '\u2028' or '\u2029' or '\u200E' or '\u200F'
+        || c is >= '\u202A' and <= '\u202E'
+        || c is >= '\u2066' and <= '\u2069';
 }
 
 /// <summary>
