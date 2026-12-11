@@ -54,7 +54,8 @@ public sealed record MidiItem(ItemKind Kind, long Tick, int Channel, int Key, in
 
     public int Numerator => (Value >> 24) & 0xFF;
 
-    public int Denominator => 1 << ((Value >> 16) & 0xFF);
+    // Powers above 30 are clamped to 30: C# masks shift counts to 5 bits, so larger powers would wrap to 1 or a negative value.
+    public int Denominator => 1 << Math.Min((Value >> 16) & 0xFF, 30);
 
     public IEnumerable<MidiEvent> ToEvents()
     {
