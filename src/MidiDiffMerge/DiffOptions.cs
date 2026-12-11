@@ -50,13 +50,15 @@ public sealed record DiffOptions
     }
 
     /// <summary>
-    /// True when both items describe the same event slot: kind, channel, key and onset within tolerance.
+    /// True when both items describe the same event slot: kind, channel and onset within tolerance, plus key.
+    /// For program changes the key is the program number, which is the value, so it is not part of the slot.
     /// </summary>
     public bool SameIdentity(MidiItem a, MidiItem b)
     {
         ArgumentNullException.ThrowIfNull(a);
         ArgumentNullException.ThrowIfNull(b);
-        return a.Kind == b.Kind && a.Channel == b.Channel && a.Key == b.Key &&
+        var sameKey = a.Kind == ItemKind.ProgramChange || a.Key == b.Key;
+        return a.Kind == b.Kind && a.Channel == b.Channel && sameKey &&
                Math.Abs(Snap(a.Tick) - Snap(b.Tick)) <= OnsetTolerance;
     }
 
@@ -75,6 +77,11 @@ public sealed record DiffOptions
             return Math.Abs(Snap(a.Duration) - Snap(b.Duration)) <= DurationTolerance &&
                    Math.Abs(a.Value - b.Value) <= VelocityTolerance &&
                    (!CompareOffVelocity || a.OffVelocity == b.OffVelocity);
+        }
+
+        if (a.Kind == ItemKind.ProgramChange)
+        {
+            return a.Key == b.Key;
         }
 
         return a.Value == b.Value;

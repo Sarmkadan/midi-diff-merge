@@ -144,8 +144,10 @@ public class MidiDiffTests
         Assert.Equal(ChangeKind.Changed, diff.TempoMap.Changes.Single(c => c.Before!.Kind == ItemKind.Tempo).Kind);
         var synth = diff.Tracks.Single().Changes;
         Assert.Contains(synth, c => c.Kind == ChangeKind.Changed && c.Before!.Kind == ItemKind.ControlChange);
-        Assert.Contains(synth, c => c.Kind == ChangeKind.Removed && c.Before!.Key == 10);
-        Assert.Contains(synth, c => c.Kind == ChangeKind.Added && c.After!.Key == 11);
+        var program = Assert.Single(synth, c => c.Before?.Kind == ItemKind.ProgramChange || c.After?.Kind == ItemKind.ProgramChange);
+        Assert.Equal(ChangeKind.Changed, program.Kind);
+        Assert.Equal(10, program.Before!.Key);
+        Assert.Equal(11, program.After!.Key);
     }
 
     [Fact]

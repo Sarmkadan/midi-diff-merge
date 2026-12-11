@@ -255,6 +255,11 @@ public static class ReportFormatter
                     parts.Add(string.Create(CultureInfo.InvariantCulture, $"{what} {b.Value} -> {a.Value}"));
                 }
 
+                if (b.Kind == ItemKind.ProgramChange && a.Key != b.Key)
+                {
+                    parts.Add(string.Create(CultureInfo.InvariantCulture, $"program {b.Key} -> {a.Key}"));
+                }
+
                 if (a.Duration != b.Duration)
                 {
                     parts.Add(string.Create(CultureInfo.InvariantCulture, $"len {b.Duration}t -> {a.Duration}t"));
