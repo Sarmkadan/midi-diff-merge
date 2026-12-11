@@ -72,8 +72,23 @@ public class NoteModelTests
     [InlineData(61, "C#4")]
     [InlineData(0, "C-1")]
     [InlineData(127, "G9")]
+    [InlineData(-1, "B-2")]
+    [InlineData(-12, "C-2")]
+    [InlineData(-13, "B-3")]
+    [InlineData(128, "G#9")]
     public void PitchName_UsesMiddleCAsC4(int pitch, string expected)
     {
         Assert.Equal(expected, NoteModel.PitchName(pitch));
+    }
+
+    [Fact]
+    public void FormatText_NoteWithNegativePitch_DoesNotThrow()
+    {
+        var left = SongBuilder.Song(SongBuilder.Track("Piano", SongBuilder.N(0, -1)));
+        var right = SongBuilder.Song(SongBuilder.Track("Piano"));
+
+        var text = ReportFormatter.FormatText(MidiDiff.Compare(left, right));
+
+        Assert.Contains("B-2", text, StringComparison.Ordinal);
     }
 }

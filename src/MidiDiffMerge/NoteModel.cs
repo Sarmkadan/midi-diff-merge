@@ -73,6 +73,15 @@ public static class NoteModel
     public static string PitchName(int pitch)
     {
         string[] names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
-        return names[pitch % 12] + ((pitch / 12) - 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        // Floor division and modulo so that negative pitches map to the octave below C0 instead of an invalid index.
+        var octave = pitch / 12;
+        var index = pitch % 12;
+        if (index < 0)
+        {
+            index += 12;
+            octave--;
+        }
+
+        return names[index] + (octave - 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
     }
 }
